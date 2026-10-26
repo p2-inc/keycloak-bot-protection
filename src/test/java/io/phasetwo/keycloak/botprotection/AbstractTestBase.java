@@ -1,0 +1,96 @@
+package io.phasetwo.keycloak.botprotection;
+
+import dasniko.testcontainers.keycloak.KeycloakContainer;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.keycloak.admin.client.Keycloak;
+import org.testcontainers.utility.MountableFile;
+
+/**
+ * Base class for integration tests. Starts Keycloak in a container with this extension loaded from
+ * {@code target/classes} and exposes an admin client.
+ *
+ * <p>Requires Docker. The server version comes from {@code -Dkeycloak-version=<tag>} (set by the
+ * POM to {@code keycloak-test.version}); CI runs the suite against several 26.x versions.
+ *
+ * <p>Subclasses must carry {@code @EnabledIfSystemProperty(named = "include.integration", matches =
+ * "true")}: JUnit conditions are not inherited from a superclass.
+ */
+public abstract class AbstractTestBase {
+
+  public static final String KEYCLOAK_IMAGE =
+      String.format(
+          "quay.io/phasetwo/keycloak-crdb:%s", System.getProperty("keycloak-version", "26.8.1"));
+  public static final String REALM = "master";
+  public static final String ADMIN_CLI = "admin-cli";
+
+  public static Keycloak keycloak;
+
+  public static final KeycloakContainer container = buildContainer();
+
+  private static KeycloakContainer buildContainer() {
+    KeycloakContainer keycloakContainer =
+        new KeycloakContainer(KEYCLOAK_IMAGE)
+            .withContextPath("/auth")
+            .withReuse(true)
+            .withProviderClassesFrom("target/classes");
+    // The extension runs inside the server, so coverage is collected there. Skipped when the agent
+    // has not been staged (plain `mvn test` or an IDE run).
+    if (isJacocoPresent()) {
+      keycloakContainer =
+          keycloakContainer
+              .withCopyFileToContainer(
+                  MountableFile.forHostPath(Path.of("target/jacoco-agent/"), 0755), "/jacoco-agent")
+              .withEnv(
+                  "JAVA_OPTS_APPEND",
+                  "-javaagent:/jacoco-agent/org.jacoco.agent-runtime.jar=destfile=/tmp/jacoco.exec");
+    }
+    return keycloakContainer;
+  }
+
+  private static boolean isJacocoPresent() {
+    return Files.exists(Path.of("target/jacoco-agent/org.jacoco.agent-runtime.jar"));
+  }
+
+  @BeforeAll
+  public static void beforeAll() {
+    container.start();
+    keycloak =
+        Keycloak.getInstance(
+            getAuthUrl(),
+            REALM,
+            container.getAdminUsername(),
+            container.getAdminPassword(),
+            ADMIN_CLI);
+  }
+
+  /**
+   * Stops the container, then copies its coverage data out. The agent writes {@code destfile} only
+   * when the JVM exits, so the stop must come first.
+   */
+  @AfterAll
+  public static void tearDown() throws IOException {
+    if (isJacocoPresent()) {
+      String containerId = container.getContainerId();
+      String shortId = containerId.length() > 12 ? containerId.substring(0, 12) : containerId;
+      container.getDockerClient().stopContainerCmd(containerId).exec();
+      Files.createDirectories(Path.of("target", "jacoco-report"));
+      container.copyFileFromContainer(
+          "/tmp/jacoco.exec", "./target/jacoco-report/jacoco-%s.exec".formatted(shortId));
+    }
+    container.stop();
+  }
+
+  /** Base auth server URL, e.g. {@code http://localhost:32768/auth}. */
+  public static String getAuthUrl() {
+    return container.getAuthServerUrl();
+  }
+
+  /** Current admin bearer token, for rest-assured {@code given().auth().oauth2(...)}. */
+  public static String getAdminAccessToken() {
+    return keycloak.tokenManager().getAccessTokenString();
+  }
+}
