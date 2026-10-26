@@ -32,4 +32,4 @@ A single jar dropped into Keycloak's `providers/`. Providers register with `@Aut
 
 ## Releases
 
-There is no `release.yml` yet: release-on-merge publishes to Maven Central, which must not happen while the repository is private. Add it from `p2-inc/shared-github-actions` when the repository goes public.
+`.github/workflows/release.yml` is present but inactive (manual trigger only, job disabled): release-on-merge publishes to Maven Central, which must not happen while the repository is private. Activation steps are in the file header.
