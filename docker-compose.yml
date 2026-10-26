@@ -1,0 +1,12 @@
+services:
+  keycloak:
+    image: quay.io/phasetwo/keycloak-crdb:26.8.1
+    command: start-dev --spi-theme-cache-themes=false --log-level=INFO,io.phasetwo:DEBUG
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HTTP_ENABLED: "true"
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./target/keycloak-bot-protection.jar:/opt/keycloak/providers/keycloak-bot-protection.jar
