@@ -223,7 +223,9 @@ Two kinds of configuration: one vendor setup per realm, and policy settings per 
 | `hostnames` | allowed hostnames in vendor responses; defaults to the realm's frontend hostname |
 | `send-remote-ip` | default true |
 
-Admin REST at `/admin/realms/{realm}/bot-protection/config`:
+Sensitive values: Keycloak's own realm API returns every realm attribute to anyone with view-realm, so masking in our API protects only against casual display. Sensitive keys therefore also accept vault references (`${vault.<key>}`), resolved at verification time; the README recommends them.
+
+Admin REST at `/admin/realms/{realm}/bot-protection/config`. `AdminPermissionEvaluator` moved package in Keycloak 26.3, which changed the `AdminRealmResourceProvider.getResource` signature; the provider is a dynamic proxy and permission checks are called reflectively, so one jar runs on 26.0 through current.
 
 - GET masks secrets.
 - PUT ignores masked values, validates through `CaptchaVerifierProvider.validate`, and returns 400 with the list of problems.
