@@ -63,20 +63,123 @@
     });
   }
 
-  function recaptchaEnterprise(form) {
+  // Runs before the form submits: fills the hidden token field through produce(callback), then
+  // submits for real. A cancel button skips it.
+  function beforeSubmit(form, hidden, produce) {
+    form.addEventListener("submit", function (e) {
+      if (hidden.value || (e.submitter && e.submitter.name === "cancel")) return;
+      e.preventDefault();
+      produce(function (token) {
+        hidden.value = token;
+        HTMLFormElement.prototype.submit.call(form);
+      });
+    });
+  }
+
+  function hiddenField(form) {
     var hidden = document.createElement("input");
     hidden.type = "hidden";
     hidden.name = field;
     form.appendChild(hidden);
+    return hidden;
+  }
+
+  function recaptchaEnterprise(form) {
+    var hidden = hiddenField(form);
     loadScript("https://www.google.com/recaptcha/enterprise.js?render=" + encodeURIComponent(siteKey));
-    form.addEventListener("submit", function (e) {
-      if (hidden.value || (e.submitter && e.submitter.name === "cancel")) return;
-      e.preventDefault();
+    beforeSubmit(form, hidden, function (done) {
       window.grecaptcha.enterprise.ready(function () {
-        window.grecaptcha.enterprise.execute(siteKey, { action: action }).then(function (token) {
-          hidden.value = token;
-          HTMLFormElement.prototype.submit.call(form);
-        });
+        window.grecaptcha.enterprise.execute(siteKey, { action: action }).then(done);
+      });
+    });
+  }
+
+  function recaptchaV3(form) {
+    var hidden = hiddenField(form);
+    loadScript("https://www.google.com/recaptcha/api.js?render=" + encodeURIComponent(siteKey));
+    beforeSubmit(form, hidden, function (done) {
+      window.grecaptcha.ready(function () {
+        window.grecaptcha.execute(siteKey, { action: action }).then(done);
+      });
+    });
+  }
+
+  function hcaptcha(form) {
+    var container = insertContainer(form);
+    // hCaptcha always posts its token as h-captcha-response, which is the field the server reads.
+    window.bpHcaptchaLoaded = function () {
+      window.hcaptcha.render(container, { sitekey: siteKey });
+    };
+    loadScript("https://js.hcaptcha.com/1/api.js?render=explicit&onload=bpHcaptchaLoaded");
+  }
+
+  // ALTCHA proof of work: fetch a signed challenge, find the number whose SHA-256 with the salt
+  // matches, and post the solution. Starts on page load so it is usually done before submit.
+  function altcha(form) {
+    var hidden = hiddenField(form);
+    var path = params.get("challenge");
+    if (!path || !window.crypto || !window.crypto.subtle || !window.fetch) return;
+    var pending = null;
+    var solvedUntil = 0;
+
+    function hex(buffer) {
+      var bytes = new Uint8Array(buffer);
+      var out = "";
+      for (var i = 0; i < bytes.length; i++) out += (bytes[i] < 16 ? "0" : "") + bytes[i].toString(16);
+      return out;
+    }
+
+    function expiresOf(salt) {
+      var m = /[?&]expires=(\d+)/.exec(salt);
+      return m ? parseInt(m[1], 10) * 1000 : 0;
+    }
+
+    async function solve() {
+      var started = Date.now();
+      var res = await fetch(path + (path.indexOf("?") === -1 ? "?" : "&") + "action=" + encodeURIComponent(action || ""), {
+        credentials: "same-origin",
+        cache: "no-store"
+      });
+      var c = await res.json();
+      var encoder = new TextEncoder();
+      for (var n = 0; n <= c.maxnumber; n++) {
+        var digest = hex(await window.crypto.subtle.digest("SHA-256", encoder.encode(c.salt + n)));
+        if (digest === c.challenge) {
+          solvedUntil = expiresOf(c.salt);
+          return btoa(JSON.stringify({
+            algorithm: c.algorithm,
+            challenge: c.challenge,
+            number: n,
+            salt: c.salt,
+            signature: c.signature,
+            took: Date.now() - started
+          }));
+        }
+      }
+      throw new Error("no solution");
+    }
+
+    function start() {
+      pending = solve().then(function (payload) {
+        hidden.value = payload;
+        return payload;
+      });
+      pending.catch(function () { pending = null; });
+      return pending;
+    }
+
+    start();
+    form.addEventListener("submit", function (e) {
+      if (e.submitter && e.submitter.name === "cancel") return;
+      if (hidden.value && Date.now() < solvedUntil - 5000) return;
+      e.preventDefault();
+      // A solution about to expire is replaced; the server rejects expired ones.
+      if (hidden.value) {
+        hidden.value = "";
+        pending = null;
+      }
+      (pending || start()).then(function () {
+        HTMLFormElement.prototype.submit.call(form);
       });
     });
   }
@@ -86,6 +189,9 @@
     if (!form) return;
     if (vendor === "turnstile") turnstile(form);
     else if (vendor === "recaptcha-enterprise") recaptchaEnterprise(form);
+    else if (vendor === "recaptcha-v3") recaptchaV3(form);
+    else if (vendor === "hcaptcha") hcaptcha(form);
+    else if (vendor === "altcha") altcha(form);
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

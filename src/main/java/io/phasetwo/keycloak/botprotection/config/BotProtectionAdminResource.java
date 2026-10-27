@@ -97,18 +97,18 @@ public class BotProtectionAdminResource {
           }
         });
 
-    List<String> problems = new ArrayList<>(validateCommon(merged));
-    problems.addAll(
-        session
-            .getProvider(CaptchaVerifierProvider.class, vendor)
-            .validate(new VendorConfig(vendor, merged)));
+    CaptchaVerifierProvider verifier = session.getProvider(CaptchaVerifierProvider.class, vendor);
+    Map<String, String> completed =
+        new LinkedHashMap<>(verifier.complete(new VendorConfig(vendor, merged)).values());
+    List<String> problems = new ArrayList<>(validateCommon(completed));
+    problems.addAll(verifier.validate(new VendorConfig(vendor, completed)));
     if (!problems.isEmpty()) throw badRequest(problems);
 
-    RealmVendorConfig.write(realm, vendor, merged);
+    RealmVendorConfig.write(realm, vendor, completed);
     adminEvent
         .operation(OperationType.UPDATE)
         .resourcePath(session.getContext().getUri())
-        .representation(masked(vendor, merged))
+        .representation(masked(vendor, completed))
         .success();
     log.debugf("Updated bot-protection config for realm %s (vendor %s)", realm.getName(), vendor);
     return Response.noContent().build();

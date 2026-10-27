@@ -120,6 +120,7 @@ public class CaptchaGate {
     form.setAttribute("captchaAction", widget.getAction());
     form.setAttribute("captchaScriptUrl", widget.getScriptUrl());
     form.setAttribute("captchaFieldName", widget.getFieldName());
+    form.setAttribute("captchaParams", widget.getParams());
     String loader = loaderUrl(widget);
     if (loader != null) {
       form.addScript(loader);
@@ -236,15 +237,21 @@ public class CaptchaGate {
               + "/login/"
               + theme.getName()
               + SCRIPT_PATH;
-      return base
-          + "?vendor="
-          + encode(widget.getVendor())
-          + "&sitekey="
-          + encode(widget.getSiteKey())
-          + "&action="
-          + encode(widget.getAction())
-          + "&field="
-          + encode(widget.getFieldName());
+      StringBuilder url =
+          new StringBuilder(base)
+              .append("?vendor=")
+              .append(encode(widget.getVendor()))
+              .append("&sitekey=")
+              .append(encode(widget.getSiteKey()))
+              .append("&action=")
+              .append(encode(widget.getAction()))
+              .append("&field=")
+              .append(encode(widget.getFieldName()));
+      // Vendor-specific extras, e.g. ALTCHA's challenge path.
+      widget
+          .getParams()
+          .forEach((k, v) -> url.append('&').append(encode(k)).append('=').append(encode(v)));
+      return url.toString();
     } catch (IOException e) {
       log.warnf(e, "Cannot resolve the login theme; widget loader not added");
       return null;

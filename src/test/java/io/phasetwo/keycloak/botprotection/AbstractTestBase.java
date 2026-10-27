@@ -72,6 +72,12 @@ public abstract class AbstractTestBase {
                 vendorUrl("/turnstile/siteverify"))
             .withEnv(
                 "KC_SPI_CAPTCHA_VERIFIER_RECAPTCHA_ENTERPRISE_BASE_URL", vendorUrl("/recaptcha"))
+            .withEnv(
+                "KC_SPI_CAPTCHA_VERIFIER_RECAPTCHA_V3_SITEVERIFY_URL",
+                vendorUrl("/recaptcha-v3/siteverify"))
+            .withEnv(
+                "KC_SPI_CAPTCHA_VERIFIER_HCAPTCHA_SITEVERIFY_URL",
+                vendorUrl("/hcaptcha/siteverify"))
             .withProviderClassesFrom("target/classes");
     // The extension runs inside the server, so coverage is collected there. Skipped when the agent
     // has not been staged (plain `mvn test` or an IDE run).

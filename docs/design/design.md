@@ -89,6 +89,15 @@ Vendor notes:
 | hCaptcha | `api.hcaptcha.com/siteverify` | Enterprise only (inverted) | Free tier has no score |
 | ALTCHA | none (local) | none | Server issues an HMAC-signed challenge with an expiry; verify recomputes locally; solutions are single-use via the store |
 
+**As built (2026-10-27):** Turnstile, reCAPTCHA v3 and hCaptcha share `SiteverifyVerifier`, since all three take a form POST of secret and token and answer in the same shape. hCaptcha also sends `sitekey`, so tokens from another site key are rejected. ALTCHA:
+
+- **Protocol.** ALTCHA's SHA-256 scheme, compatible with its official widget: `challenge = SHA-256(salt + secret number)`, signed with HMAC-SHA256 under the realm's `hmac-key`. The salt carries `expires` and the page's `action` as `?expires=…&action=…` parameters, so both are covered by the hash and the signature, and a solution for one page fails the action check on another.
+- **Challenge endpoint.** `GET /realms/{realm}/bot-protection/altcha/challenge?action=`, public, 404 unless the realm uses ALTCHA. Issuing costs one hash and one HMAC and stores nothing.
+- **Replay.** A solution is accepted once: the challenge goes into the store with `putIfAbsent` until it expires.
+- **Key.** Generated on PUT when absent (32 random bytes). Because PUT replaces the whole config, a PUT that omits the key rotates it, which only invalidates outstanding challenges.
+- **Widget.** `captcha.js` solves with Web Crypto starting at page load (about half a second at the default difficulty), so no third-party script or CSP origin is needed. Custom themes can use the official ALTCHA widget with the `challenge` path from `captchaParams`.
+- **What it is.** Proof of work stops scripts that never run the page's JavaScript, which is what the stuffing attacks we have seen do, and makes every attempt cost CPU. It does not distinguish humans from bots the way a scoring vendor does: a determined attacker can solve challenges in code. There is no score, so the score thresholds and `ext-condition-bot-risk`'s score option do not apply.
+
 HTTP goes through Keycloak's `HttpClientProvider`, with a per-request `RequestConfig` setting connect and read timeouts (default 3 s total, server-configurable). There is no retry inside the auth request. Vendors already make their tokens single-use; ALTCHA replay protection uses the store's `putIfAbsent`.
 
 ## Verdict policy
