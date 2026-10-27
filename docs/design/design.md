@@ -129,14 +129,14 @@ Every provider id uses the `ext-` prefix. Each authenticator's help text says wh
 
 This replaces the stock "Username Password Form" in the browser flow.
 
-- **Implementation:** extends `AbstractUsernameFormAuthenticator` (stable across 26.x), not `UsernamePasswordForm`, because `UsernamePasswordForm`'s constructor and passkey wiring changed during 26.x. It reuses `validateUserAndPassword`.
-- **`authenticate`:** renders `bp-login.ftl` with the widget attributes. CSP is augmented (see Theme).
+- **Implementation (as built):** wraps Keycloak's own `auth-username-password-form`, obtained from its factory at runtime, rather than subclassing it. Subclassing would tie us to one version's constructor and passkey wiring (26.8 adds a session-taking constructor and a conditional-UI helper); delegation lets each 26.x server render and validate exactly as it normally does, with our check placed in front.
+- **`authenticate`:** adds the widget (loader script, attributes, CSP) to the form provider, then lets Keycloak's form render its stock page.
 - **`action`:** CAPTCHA first, then the password.
   1. Read the token from the form.
   2. Verify it and apply the policy.
   3. On BLOCK, re-render with `captchaFailed` using `context.challenge(...)`, not `failureChallenge`, so brute-force detection does not count it. Emit a `LOGIN_ERROR` event with error `captcha_*`, and look up no user.
   4. On PASS or FLAG, call `validateUserAndPassword` as usual.
-- **Passkey bypass:** when the submission is a WebAuthn assertion from conditional UI, skip the CAPTCHA. Passkeys cannot be stuffed. This depends on the passkey feature in the running Keycloak version; we probe for the feature rather than check the version string, and the bypass is disabled where the feature is absent.
+- **Passkey bypass (as built):** a submission carrying WebAuthn fields and no password skips the CAPTCHA and goes to Keycloak's form. With no password there is nothing to stuff and no hash to pay for, and a fake WebAuthn field sent alongside a password is still checked, so servers whose form has no passkey support cannot be bypassed.
 
 ### `ext-bp-username-form`
 
@@ -261,9 +261,10 @@ The template attribute contract, set on every page we render:
 
 Supporting pieces:
 
-- **Templates.** Pages ship in `theme-resources` with our own names (`bp-login.ftl`, `bp-login-username.ftl`, `bp-captcha.ftl`), derived from `keycloak.v2`'s equivalents, so they render under the base theme and any theme that extends it. Registration and reset use the stock templates plus the `bot-protection.ftl` macro (`<@bp.widget/>`), which a custom theme includes. Risk: our pages drift from upstream `keycloak.v2` markup across 26.x. Keep them minimal and cover them with a Cypress smoke test per supported version.
+- **As built for the password form:** no template override. `LoginFormsProvider.addScript` (public SPI since before 26.0; rendered by the base and keycloak.v2 layouts) adds a loader script from `theme-resources` that inserts the widget into the page's form, so the stock `login.ftl` is used unchanged. Rendering our own `bp-login.ftl` through `createForm` would lose the page-specific beans Keycloak sets for its own pages. The standalone step still needs its own page.
+- **Templates (original plan).** Pages ship in `theme-resources` with our own names (`bp-login.ftl`, `bp-login-username.ftl`, `bp-captcha.ftl`), derived from `keycloak.v2`'s equivalents, so they render under the base theme and any theme that extends it. Registration and reset use the stock templates plus the `bot-protection.ftl` macro (`<@bp.widget/>`), which a custom theme includes. Risk: our pages drift from upstream `keycloak.v2` markup across 26.x. Keep them minimal and cover them with a Cypress smoke test per supported version.
 - **phasetwo-ui.** A Keycloakify component and page mappings for `bp-*` page ids, consuming the same attributes. Tracked as a separate PR in that repo.
-- **CSP.** Keycloak's default realm headers include `frame-src 'self'`, which blocks vendor iframes. Our pages add the vendor's origins to `script-src`, `frame-src`, and `connect-src` on the response they render, so admins need not loosen CSP realm-wide. This can be switched off; the README documents the origins for custom themes.
+- **CSP.** Keycloak's default realm headers include `frame-src 'self'`, which blocks vendor iframes. Protected pages add the vendor's origins to `frame-src` through `SecurityHeadersOptions.allowFrameSrc`, for that response only, so admins need not loosen CSP realm-wide. The default realm CSP has no `script-src`; a realm that adds one must allow the vendor origins itself (README).
 - **ALTCHA.** The widget is served from our theme resources, so no third-party origin is needed.
 
 ## Events and metrics

@@ -1,5 +1,8 @@
 package io.phasetwo.keycloak.botprotection;
 
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+
+import com.github.tomakehurst.wiremock.WireMockServer;
 import dasniko.testcontainers.keycloak.KeycloakContainer;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -7,6 +10,7 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.keycloak.admin.client.Keycloak;
+import org.testcontainers.Testcontainers;
 import org.testcontainers.utility.MountableFile;
 
 /**
@@ -29,13 +33,33 @@ public abstract class AbstractTestBase {
 
   public static Keycloak keycloak;
 
+  /**
+   * Stands in for the CAPTCHA vendors. Runs in the test JVM and is reachable from the container at
+   * {@code host.testcontainers.internal}; the verifiers are pointed at it through their {@code
+   * KC_SPI_*} server options, which also proves those options are read.
+   */
+  public static final WireMockServer vendor = startVendor();
+
   public static final KeycloakContainer container = buildContainer();
+
+  private static WireMockServer startVendor() {
+    WireMockServer server = new WireMockServer(wireMockConfig().dynamicPort());
+    server.start();
+    Testcontainers.exposeHostPorts(server.port());
+    return server;
+  }
 
   private static KeycloakContainer buildContainer() {
     KeycloakContainer keycloakContainer =
         new KeycloakContainer(KEYCLOAK_IMAGE)
             .withContextPath("/auth")
             .withReuse(true)
+            .withAccessToHost(true)
+            .withEnv(
+                "KC_SPI_CAPTCHA_VERIFIER_TURNSTILE_SITEVERIFY_URL",
+                vendorUrl("/turnstile/siteverify"))
+            .withEnv(
+                "KC_SPI_CAPTCHA_VERIFIER_RECAPTCHA_ENTERPRISE_BASE_URL", vendorUrl("/recaptcha"))
             .withProviderClassesFrom("target/classes");
     // The extension runs inside the server, so coverage is collected there. Skipped when the agent
     // has not been staged (plain `mvn test` or an IDE run).
@@ -49,6 +73,11 @@ public abstract class AbstractTestBase {
                   "-javaagent:/jacoco-agent/org.jacoco.agent-runtime.jar=destfile=/tmp/jacoco.exec");
     }
     return keycloakContainer;
+  }
+
+  /** URL of the vendor stand-in as seen from inside the container. */
+  public static String vendorUrl(String path) {
+    return "http://host.testcontainers.internal:" + vendor.port() + path;
   }
 
   private static boolean isJacocoPresent() {
