@@ -21,6 +21,10 @@ A single jar dropped into Keycloak's `providers/`. Providers register with `@Aut
 - `verifier/recaptcha/`: reCAPTCHA Enterprise score keys (provider id `recaptcha-enterprise`). Its request URL carries the API key; never log the URL or an exception message that could contain it.
 - `config/RealmVendorConfig`: reads and writes the realm's vendor config (realm attributes `_providerConfig.bot-protection.*`) and resolves vault references for sensitive keys.
 - `config/BotProtectionAdminResource`: the admin REST API below. `BotProtectionAdminResourceProviderFactory` mounts it through a dynamic proxy and `AdminAccess` calls the permission checks reflectively, because `AdminPermissionEvaluator` changed package in KC 26.3. Both are integration-tested on 26.0.8 and 26.8.1; keep it that way.
+- `auth/CaptchaGate`: the CAPTCHA check every protected step shares. `prepare(form)` adds the widget loader script (`LoginFormsProvider.addScript`), template attributes and the vendor's CSP frame origins (`SecurityHeadersOptions.allowFrameSrc`); `verify(...)` returns a `Verdict`; `record(...)` adds `bp_*` event details and the `bp.verdict` / `bp.score` auth notes; `notConfigured(...)` fails closed with a 503 page.
+- `auth/ExecutionConfig`: per-execution settings (`bp-mode`, `bp-action`, thresholds, max token age, vendor-error policy) shown in the flow editor.
+- `auth/BotProtectionUsernamePasswordForm` (`ext-bp-username-password-form`): wraps Keycloak's own `auth-username-password-form`, built by its factory so each 26.x version keeps its own rendering and passkey handling. Checks the CAPTCHA before delegating; a block re-renders through `challenge` (no brute-force count). Passkey submissions (WebAuthn fields, no password) go straight to the delegate.
+- `theme-resources/resources/js/bot-protection/captcha.js`: renders the widget into the page's login-actions form; configured by its own query string. Works with any theme whose layout renders the server-side `scripts` list (base and keycloak.v2 do).
 - `policy/VerdictPolicy`: maps a `VerificationResult` plus `PolicyConfig` to a `Verdict` (PASS / FLAG / BLOCK with a `Reason`). Pure logic, unit-tested as a truth table.
 
 ## Realm configuration
@@ -48,6 +52,10 @@ Sensitive values are masked by our API, but Keycloak's own realm API returns all
 | PUT | `/admin/realms/{realm}/bot-protection/config` | manage-realm | replace; omitted keys removed; a masked value keeps the stored one; validated by the vendor's verifier; 400 with `{errors: [...]}`; admin event |
 | DELETE | `/admin/realms/{realm}/bot-protection/config` | manage-realm | remove; protected flows then fail closed; admin event |
 
+## Theme contract
+
+Every protected page gets the loader script automatically. Custom themes (Keycloakify, phasetwo-ui) can instead read these attributes: `captchaRequired`, `captchaVendor`, `captchaSiteKey`, `captchaAction`, `captchaScriptUrl`, `captchaFieldName`, `captchaLoaderScript` (the URL already added to `scripts`; a theme that renders its own widget should not also render it). Messages: `bpCaptchaFailed`, `bpNotConfigured`.
+
 ## Server configuration
 
 | Env | Default |
@@ -72,6 +80,10 @@ Sensitive values are masked by our API, but Keycloak's own realm API returns all
 - `TurnstileLiveTest` calls the real Turnstile endpoint with Cloudflare's documented test secrets; it runs only with `-Pintegration-tests` because it needs network access.
 - `AbstractTestBase` starts Keycloak in a container; each integration test class must carry `@EnabledIfSystemProperty(named = "include.integration", matches = "true")`.
 - `BotProtectionAdminResourceTest` creates and deletes its realm per test. Get end-user tokens from the token endpoint directly: closing an admin `Keycloak` client ends the session behind its token.
+- `AbstractTestBase` runs a WireMock server in the test JVM as the vendor stand-in and points the verifiers at it through `KC_SPI_CAPTCHA_VERIFIER_*` env vars (`host.testcontainers.internal`). Call `vendor.resetAll()` per test.
+- `auth/BrowserLogin` drives the browser flow over plain HTTP like a scripted attacker. It keeps its own cookie jar because Keycloak's session cookies are `Secure` and Java's CookieManager drops them over HTTP.
+- `UsernamePasswordFormTest` is the "tokenless POST with the right password must fail" suite for the password form; every new protected path needs the same.
+- The widget script has no automated test yet (Cypress comes with the theme work).
 - Javadoc runs on source before Lombok, so never put a Lombok-generated type (e.g. a `@Builder` class) in a method signature.
 
 ## Conventions
