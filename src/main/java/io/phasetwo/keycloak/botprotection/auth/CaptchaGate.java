@@ -37,9 +37,11 @@ import org.keycloak.authentication.AuthenticationFlowContext;
 import org.keycloak.events.EventBuilder;
 import org.keycloak.forms.login.LoginFormsProvider;
 import org.keycloak.headers.SecurityHeadersProvider;
+import org.keycloak.models.AuthenticatorConfigModel;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 import org.keycloak.services.Urls;
+import org.keycloak.sessions.AuthenticationSessionModel;
 import org.keycloak.theme.Theme;
 
 /**
@@ -62,15 +64,31 @@ public class CaptchaGate {
   private record Vendor(CaptchaVerifierProvider verifier, VendorConfig config) {}
 
   /**
-   * Creates the gate for the current execution.
+   * Creates the gate for the current authenticator execution.
    *
    * @param context the flow context
    * @param defaultAction the step's default action name
    */
   public CaptchaGate(AuthenticationFlowContext context, String defaultAction) {
-    this.session = context.getSession();
-    this.realm = context.getRealm();
-    this.config = new ExecutionConfig(context.getAuthenticatorConfig());
+    this(context.getSession(), context.getRealm(), context.getAuthenticatorConfig(), defaultAction);
+  }
+
+  /**
+   * Creates the gate for an execution.
+   *
+   * @param session the session
+   * @param realm the realm
+   * @param executionConfig the execution's config, or null
+   * @param defaultAction the step's default action name
+   */
+  public CaptchaGate(
+      KeycloakSession session,
+      RealmModel realm,
+      AuthenticatorConfigModel executionConfig,
+      String defaultAction) {
+    this.session = session;
+    this.realm = realm;
+    this.config = new ExecutionConfig(executionConfig);
     this.action = config.action(defaultAction);
   }
 
@@ -152,7 +170,17 @@ public class CaptchaGate {
    * @param verdict the verdict
    */
   public void record(AuthenticationFlowContext context, Verdict verdict) {
-    EventBuilder event = context.getEvent();
+    record(context.getEvent(), context.getAuthenticationSession(), verdict);
+  }
+
+  /**
+   * Adds the verdict to an event and, unless blocked, to auth notes for later steps.
+   *
+   * @param event the event being built
+   * @param authSession the authentication session
+   * @param verdict the verdict
+   */
+  public void record(EventBuilder event, AuthenticationSessionModel authSession, Verdict verdict) {
     VerificationResult r = verdict.result();
     String vendor = RealmVendorConfig.vendor(realm);
     if (vendor != null) event.detail(DETAIL_VENDOR, vendor);
@@ -164,10 +192,8 @@ public class CaptchaGate {
     if (r.getScore() != null) event.detail(DETAIL_SCORE, r.getScore().toString());
     if (verdict.wouldBlock()) event.detail(DETAIL_WOULD_BLOCK, "true");
     if (verdict.decision() != Decision.BLOCK) {
-      context.getAuthenticationSession().setAuthNote(NOTE_VERDICT, verdict.decision().name());
-      if (r.getScore() != null) {
-        context.getAuthenticationSession().setAuthNote(NOTE_SCORE, r.getScore().toString());
-      }
+      authSession.setAuthNote(NOTE_VERDICT, verdict.decision().name());
+      if (r.getScore() != null) authSession.setAuthNote(NOTE_SCORE, r.getScore().toString());
     }
   }
 

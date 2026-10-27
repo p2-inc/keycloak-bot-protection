@@ -25,7 +25,7 @@ final class BrowserLogin {
 
   static final String REDIRECT_URI = "http://localhost/cb";
   private static final Pattern FORM_ACTION =
-      Pattern.compile("action=\"([^\"]*login-actions/authenticate[^\"]*)\"");
+      Pattern.compile("action=\"([^\"]*login-actions/[^\"]*)\"");
 
   private final HttpClient http =
       HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
@@ -51,6 +51,18 @@ final class BrowserLogin {
             + "&redirect_uri="
             + encode(REDIRECT_URI);
     return send(HttpRequest.newBuilder(URI.create(url)).GET());
+  }
+
+  /** Follows the first link on the page whose URL contains the fragment. */
+  HttpResponse<String> follow(HttpResponse<String> page, String fragment)
+      throws IOException, InterruptedException {
+    Matcher m =
+        Pattern.compile("href=\"([^\"]*" + Pattern.quote(fragment) + "[^\"]*)\"")
+            .matcher(page.body());
+    if (!m.find()) throw new AssertionError("No link containing " + fragment + " on page");
+    String href = m.group(1).replace("&amp;", "&");
+    URI target = page.uri().resolve(href);
+    return send(HttpRequest.newBuilder(target).GET());
   }
 
   /** Posts the given fields to the form on the page. */

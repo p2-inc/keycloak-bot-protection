@@ -140,7 +140,7 @@ This replaces the stock "Username Password Form" in the browser flow.
 
 ### `ext-bp-username-form`
 
-The username-first variant. The CAPTCHA sits on the username step, which also limits enumeration. Same verify-first rule.
+The username-first variant. The CAPTCHA sits on the username step, which also limits enumeration. Same verify-first rule. As built, both forms share `AbstractCaptchaForm`; the passkey bypass requires both username and password to be absent, so a fake WebAuthn field cannot be used to probe usernames on servers whose form has no passkey support.
 
 ### `ext-bp-captcha-step`
 
@@ -148,7 +148,7 @@ A standalone interstitial that renders `bp-captcha.ftl` (widget only) and verifi
 
 ### `ext-bp-registration`
 
-A registration `FormAction`. `buildPage` adds the widget attributes. `validate()` verifies the token, and skips both rendering and validation when the user is already identified (for example, in post-broker registration), so the page and the validation always agree.
+A registration `FormAction`. `buildPage` adds the widget attributes. `validate()` verifies the token, and skips both rendering and validation when the user is already identified (for example, in post-broker registration), so the page and the validation always agree. Keycloak runs every form action's `validate()` and merges their errors, so a block calls `excludeOtherErrors()`: otherwise a tokenless request would still learn "username already exists" from the user-creation action.
 
 ### `ext-condition-bot-risk`
 
