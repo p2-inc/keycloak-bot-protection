@@ -23,7 +23,11 @@ A single jar dropped into Keycloak's `providers/`. Providers register with `@Aut
 - `config/BotProtectionAdminResource`: the admin REST API below. `BotProtectionAdminResourceProviderFactory` mounts it through a dynamic proxy and `AdminAccess` calls the permission checks reflectively, because `AdminPermissionEvaluator` changed package in KC 26.3. Both are integration-tested on 26.0.8 and 26.8.1; keep it that way.
 - `auth/CaptchaGate`: the CAPTCHA check every protected step shares. `prepare(form)` adds the widget loader script (`LoginFormsProvider.addScript`), template attributes and the vendor's CSP frame origins (`SecurityHeadersOptions.allowFrameSrc`); `verify(...)` returns a `Verdict`; `record(...)` adds `bp_*` event details and the `bp.verdict` / `bp.score` auth notes; `notConfigured(...)` fails closed with a 503 page.
 - `auth/ExecutionConfig`: per-execution settings (`bp-mode`, `bp-action`, thresholds, max token age, vendor-error policy) shown in the flow editor.
-- `auth/BotProtectionUsernamePasswordForm` (`ext-bp-username-password-form`): wraps Keycloak's own `auth-username-password-form`, built by its factory so each 26.x version keeps its own rendering and passkey handling. Checks the CAPTCHA before delegating; a block re-renders through `challenge` (no brute-force count). Passkey submissions (WebAuthn fields, no password) go straight to the delegate.
+- `auth/AbstractCaptchaForm`: wraps one of Keycloak's own login forms, built by its factory so each 26.x version keeps its own rendering and passkey handling. Checks the CAPTCHA before delegating; a block re-renders through `challenge` (no brute-force count) and the delegate never runs. Passkey submissions (WebAuthn fields, no username, no password) go straight to the delegate. With a known user (re-authentication) a missing vendor config fails closed at submission rather than on render.
+  - `BotProtectionUsernamePasswordForm` (`ext-bp-username-password-form`, wraps `auth-username-password-form`, action `login`).
+  - `BotProtectionUsernameForm` (`ext-bp-username-form`, wraps `auth-username-form`, action `username`).
+- `auth/CaptchaStepAuthenticator` (`ext-bp-captcha-step`, action `verify`): a page with only the widget (`theme-resources/templates/bp-captcha.ftl`, form id `kc-bp-captcha-form`), for steps we don't wrap: reset-credentials before Choose User, email-sending steps, device-grant verification.
+- `auth/CaptchaRegistrationFormAction` (`ext-bp-registration`, action `register`): registration form action. A block calls `excludeOtherErrors()` so other actions' messages (e.g. "username already exists") are hidden; skipped in both `buildPage` and `validate` when the flow already identified a user.
 - `theme-resources/resources/js/bot-protection/captcha.js`: renders the widget into the page's login-actions form; configured by its own query string. Works with any theme whose layout renders the server-side `scripts` list (base and keycloak.v2 do).
 - `policy/VerdictPolicy`: maps a `VerificationResult` plus `PolicyConfig` to a `Verdict` (PASS / FLAG / BLOCK with a `Reason`). Pure logic, unit-tested as a truth table.
 
@@ -54,7 +58,7 @@ Sensitive values are masked by our API, but Keycloak's own realm API returns all
 
 ## Theme contract
 
-Every protected page gets the loader script automatically. Custom themes (Keycloakify, phasetwo-ui) can instead read these attributes: `captchaRequired`, `captchaVendor`, `captchaSiteKey`, `captchaAction`, `captchaScriptUrl`, `captchaFieldName`, `captchaLoaderScript` (the URL already added to `scripts`; a theme that renders its own widget should not also render it). Messages: `bpCaptchaFailed`, `bpNotConfigured`.
+Every protected page gets the loader script automatically. Custom themes (Keycloakify, phasetwo-ui) can instead read these attributes: `captchaRequired`, `captchaVendor`, `captchaSiteKey`, `captchaAction`, `captchaScriptUrl`, `captchaFieldName`, `captchaLoaderScript` (the URL already added to `scripts`; a theme that renders its own widget should not also render it). Messages: `bpCaptchaFailed`, `bpNotConfigured`, `bpCaptchaTitle`, `bpCaptchaInstruction`, `bpContinue`. The CAPTCHA step's page is `bp-captcha.ftl`; Keycloakify themes need a page for that id.
 
 ## Server configuration
 
@@ -82,7 +86,7 @@ Every protected page gets the loader script automatically. Custom themes (Keyclo
 - `BotProtectionAdminResourceTest` creates and deletes its realm per test. Get end-user tokens from the token endpoint directly: closing an admin `Keycloak` client ends the session behind its token.
 - `AbstractTestBase` runs a WireMock server in the test JVM as the vendor stand-in and points the verifiers at it through `KC_SPI_CAPTCHA_VERIFIER_*` env vars (`host.testcontainers.internal`). Call `vendor.resetAll()` per test.
 - `auth/BrowserLogin` drives the browser flow over plain HTTP like a scripted attacker. It keeps its own cookie jar because Keycloak's session cookies are `Secure` and Java's CookieManager drops them over HTTP.
-- `UsernamePasswordFormTest` is the "tokenless POST with the right password must fail" suite for the password form; every new protected path needs the same.
+- `auth/FlowTestSupport` sets up the per-test realm (client, user `alice`, events, brute force, Turnstile against WireMock) and flow helpers. `UsernamePasswordFormTest`, `UsernameFormTest`, `CaptchaStepTest` (browser and reset-credentials) and `RegistrationTest` are the "tokenless submission must fail" suites; every new protected path needs the same.
 - The widget script has no automated test yet (Cypress comes with the theme work).
 - Javadoc runs on source before Lombok, so never put a Lombok-generated type (e.g. a `@Builder` class) in a method signature.
 

@@ -1,6 +1,6 @@
 package io.phasetwo.keycloak.botprotection.auth;
 
-import static io.phasetwo.keycloak.botprotection.auth.BotProtectionUsernamePasswordForm.isPasskeySubmission;
+import static io.phasetwo.keycloak.botprotection.auth.AbstractCaptchaForm.isPasskeySubmission;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -27,6 +27,11 @@ class PasskeySubmissionTest {
   void anyPasswordDisablesTheBypass() {
     assertFalse(isPasskeySubmission(form("authenticatorData", "x", "password", "guess")));
     assertFalse(isPasskeySubmission(form("error", "e", "username", "u", "password", "guess")));
+  }
+
+  @Test
+  void anyUsernameDisablesTheBypass() {
+    assertFalse(isPasskeySubmission(form("authenticatorData", "x", "username", "alice")));
   }
 
   @Test
