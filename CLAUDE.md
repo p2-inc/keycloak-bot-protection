@@ -29,6 +29,10 @@ A single jar dropped into Keycloak's `providers/`. Providers register with `@Aut
 - `auth/CaptchaStepAuthenticator` (`ext-bp-captcha-step`, action `verify`): a page with only the widget (`theme-resources/templates/bp-captcha.ftl`, form id `kc-bp-captcha-form`), for steps we don't wrap: reset-credentials before Choose User, email-sending steps, device-grant verification.
 - `auth/CaptchaRegistrationFormAction` (`ext-bp-registration`, action `register`): registration form action. A block calls `excludeOtherErrors()` so other actions' messages (e.g. "username already exists") are hidden; skipped in both `buildPage` and `validate` when the flow already identified a user.
 - `theme-resources/resources/js/bot-protection/captcha.js`: renders the widget into the page's login-actions form; configured by its own query string. Works with any theme whose layout renders the server-side `scripts` list (base and keycloak.v2 do).
+- `auth/SendThrottleAuthenticator` (`ext-bp-send-throttle`): place right before an email-sending step. Per-user cooldown (per attempted username when the user doesn't exist) and a per-IP cap; a throttled request ends with Keycloak's own `forkWithSuccessMessage(EMAIL_SENT)` and sends nothing. Skips the return trip through the emailed link (`ACTION_TOKEN_USER` auth note). Monitor mode records without throttling.
+- `store/`: the `bot-protection-store` SPI (`tryAcquire(key, limit, window)`, `putIfAbsent(key, ttl)`).
+  - `keycloak` (default): Keycloak's `SingleUseObjectProvider`, so it follows whatever backs that in the running server (Infinispan, remote Infinispan, or the database in 26.8+). Each rate-limit slot is a key; slots are checked with reads before writes so a saturated key costs reads only.
+  - `memory`: node-local, opt-in (`KC_SPI_BOT_PROTECTION_STORE_PROVIDER=memory`), bounded (`..._MEMORY_MAX_ENTRIES`, default 100000), fails open when full of live entries.
 - `policy/VerdictPolicy`: maps a `VerificationResult` plus `PolicyConfig` to a `Verdict` (PASS / FLAG / BLOCK with a `Reason`). Pure logic, unit-tested as a truth table.
 
 ## Realm configuration
@@ -68,6 +72,8 @@ Every protected page gets the loader script automatically. Custom themes (Keyclo
 | `KC_SPI_CAPTCHA_VERIFIER_TURNSTILE_TIMEOUT_MS` | 3000 |
 | `KC_SPI_CAPTCHA_VERIFIER_RECAPTCHA_ENTERPRISE_BASE_URL` | `https://recaptchaenterprise.googleapis.com` (override for tests) |
 | `KC_SPI_CAPTCHA_VERIFIER_RECAPTCHA_ENTERPRISE_TIMEOUT_MS` | 3000 |
+| `KC_SPI_BOT_PROTECTION_STORE_PROVIDER` | `keycloak`; or `memory` |
+| `KC_SPI_BOT_PROTECTION_STORE_MEMORY_MAX_ENTRIES` | 100000 |
 
 ## Key Design Constraints
 
@@ -85,6 +91,7 @@ Every protected page gets the loader script automatically. Custom themes (Keyclo
 - `AbstractTestBase` starts Keycloak in a container; each integration test class must carry `@EnabledIfSystemProperty(named = "include.integration", matches = "true")`.
 - `BotProtectionAdminResourceTest` creates and deletes its realm per test. Get end-user tokens from the token endpoint directly: closing an admin `Keycloak` client ends the session behind its token.
 - `AbstractTestBase` runs a WireMock server in the test JVM as the vendor stand-in and points the verifiers at it through `KC_SPI_CAPTCHA_VERIFIER_*` env vars (`host.testcontainers.internal`). Call `vendor.resetAll()` per test.
+- `AbstractTestBase` also runs GreenMail as an SMTP server (`mail`), reachable from the container the same way; `SendThrottleTest` counts real emails and follows the emailed reset link.
 - `auth/BrowserLogin` drives the browser flow over plain HTTP like a scripted attacker. It keeps its own cookie jar because Keycloak's session cookies are `Secure` and Java's CookieManager drops them over HTTP.
 - `auth/FlowTestSupport` sets up the per-test realm (client, user `alice`, events, brute force, Turnstile against WireMock) and flow helpers. `UsernamePasswordFormTest`, `UsernameFormTest`, `CaptchaStepTest` (browser and reset-credentials) and `RegistrationTest` are the "tokenless submission must fail" suites; every new protected path needs the same.
 - The widget script has no automated test yet (Cypress comes with the theme work).

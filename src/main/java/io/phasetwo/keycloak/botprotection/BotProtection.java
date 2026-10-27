@@ -25,4 +25,5 @@ public final class BotProtection {
   public static final String DETAIL_MODE = "bp_mode";
   public static final String DETAIL_WOULD_BLOCK = "bp_would_block";
   public static final String DETAIL_LATENCY = "bp_latency_ms";
+  public static final String DETAIL_THROTTLE = "bp_throttle";
 }

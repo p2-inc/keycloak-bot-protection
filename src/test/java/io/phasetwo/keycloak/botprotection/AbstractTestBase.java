@@ -3,6 +3,8 @@ package io.phasetwo.keycloak.botprotection;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.icegreen.greenmail.util.GreenMail;
+import com.icegreen.greenmail.util.ServerSetupTest;
 import dasniko.testcontainers.keycloak.KeycloakContainer;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -40,7 +42,17 @@ public abstract class AbstractTestBase {
    */
   public static final WireMockServer vendor = startVendor();
 
+  /** SMTP server for flows that send email; reachable from the container like {@link #vendor}. */
+  public static final GreenMail mail = startMail();
+
   public static final KeycloakContainer container = buildContainer();
+
+  private static GreenMail startMail() {
+    GreenMail server = new GreenMail(ServerSetupTest.SMTP.dynamicPort());
+    server.start();
+    Testcontainers.exposeHostPorts(server.getSmtp().getPort());
+    return server;
+  }
 
   private static WireMockServer startVendor() {
     WireMockServer server = new WireMockServer(wireMockConfig().dynamicPort());

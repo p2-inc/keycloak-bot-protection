@@ -53,6 +53,17 @@ final class BrowserLogin {
     return send(HttpRequest.newBuilder(URI.create(url)).GET());
   }
 
+  /** GETs a URL, following up to five same-server redirects. */
+  HttpResponse<String> open(URI url) throws IOException, InterruptedException {
+    HttpResponse<String> response = send(HttpRequest.newBuilder(url).GET());
+    for (int i = 0; i < 5 && response.statusCode() == 302; i++) {
+      URI next = response.uri().resolve(response.headers().firstValue("Location").orElseThrow());
+      if (next.toString().startsWith(REDIRECT_URI)) break;
+      response = send(HttpRequest.newBuilder(next).GET());
+    }
+    return response;
+  }
+
   /** Follows the first link on the page whose URL contains the fragment. */
   HttpResponse<String> follow(HttpResponse<String> page, String fragment)
       throws IOException, InterruptedException {

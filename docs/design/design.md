@@ -178,7 +178,8 @@ An authenticator placed immediately before an email-sending step (reset-credenti
 
 - **Cooldowns:** per-user and per-IP, in the store, with defaults of 60 s per user and N sends per IP per 10 minutes.
 - **When throttled:** it renders the same "email sent" info page the real step would show, so the response does not reveal whether the account exists. Nothing is sent, and the flow stops there. It emits `SEND_*_ERROR` with `send_throttled`.
-- **Store:** per-user cooldowns are low-volume and accuracy-sensitive, so they may use the `jpa` store when Infinispan is absent. The README states which store each counter uses.
+- **Store:** both counters use the configured store (default `keycloak`, which is cluster-wide).
+- **Return trip (as built):** following the emailed link re-runs the reset flow; the throttle recognizes it (`ACTION_TOKEN_USER` auth note, as Keycloak's own email step does) and lets it through uncounted.
 
 ## Store SPI
 
@@ -205,7 +206,9 @@ The default is chosen by `order()` after the probe; `KC_SPI_BOT_PROTECTION_STORE
 
 The `jpa` store needs one table, `BP_COUNTER`, with columns realm id, key, count, and expiry, plus an `IDX_P2_` index, a dated Liquibase changelog, cleanup on realm removal, and a periodic purge of expired rows. Writes use upserts so CockroachDB has no read-then-write race.
 
-Open item: the Infinispan implementation needs a cache. Options are defining a dedicated cache at runtime through the embedded cache manager, or reusing an existing cache with namespaced keys. Decide at scaffold time, after checking what the current 26.x cache configuration allows and how the Infinispan-removal work changes it.
+**As built (2026-10-27):** Keycloak's own `SingleUseObjectProvider` (public `server-spi`, identical in 26.0 and 26.8) already offers `putIfAbsent` with a lifespan, and is backed by Infinispan, remote Infinispan, or, from 26.8, the database. The default store, `keycloak`, is built on it, so it uses Infinispan when the server does and the database when it does not, without our own cache or table. A rate limit of N per window is N slot keys each held for the window, checked with reads before any write. The separate `jpa` store was dropped as redundant; `memory` remains as an opt-in, node-local alternative. The Infinispan cache question below no longer applies.
+
+Open item (superseded): the Infinispan implementation needs a cache. Options are defining a dedicated cache at runtime through the embedded cache manager, or reusing an existing cache with namespaced keys. Decide at scaffold time, after checking what the current 26.x cache configuration allows and how the Infinispan-removal work changes it.
 
 ## Configuration
 
@@ -364,7 +367,7 @@ This is higher than the brief's 18–22 days because v1 now ships all five vendo
 
 ## Open items
 
-1. Infinispan store cache strategy (see Store SPI).
+1. ~~Infinispan store cache strategy.~~ Resolved 2026-10-27: the store is built on Keycloak's `SingleUseObjectProvider` (see Store SPI).
 2. Client-policy event timing for direct grant on 26.0 vs current.
 3. ~~Monitor mode and missing config.~~ Decided 2026-10-26: configuration errors fail closed in monitor mode too. `PUT /config` validation plus a startup warning for each realm that has a protected flow but no vendor config make it hard to hit by accident.
 4. Device-grant coverage depends on the verification page running the browser flow, so confirm this on 26.0.
