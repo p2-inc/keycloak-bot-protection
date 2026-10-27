@@ -55,6 +55,8 @@
     <shrinkwrap.version>3.3.7</shrinkwrap.version>
     <rest-assured.version>5.5.7</rest-assured.version>
     <jacoco.version>0.8.14</jacoco.version>
+    <httpclient.version>4.5.14</httpclient.version>
+    <wiremock.version>3.13.1</wiremock.version>
     <ossrh.url>https://ossrh-staging-api.central.sonatype.com</ossrh.url>
     <include.cypress>false</include.cypress>
     <include.integration>false</include.integration>
@@ -235,6 +237,13 @@
       <version>3.1.0</version>
       <scope>provided</scope>
     </dependency>
+    <!-- Keycloak's HttpClientProvider hands out an Apache HttpClient 4 client. -->
+    <dependency>
+      <groupId>org.apache.httpcomponents</groupId>
+      <artifactId>httpclient</artifactId>
+      <version>${httpclient.version}</version>
+      <scope>provided</scope>
+    </dependency>
 
     <!-- test -->
     <dependency>
@@ -271,6 +280,12 @@
       <groupId>io.rest-assured</groupId>
       <artifactId>rest-assured</artifactId>
       <version>${rest-assured.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.wiremock</groupId>
+      <artifactId>wiremock-standalone</artifactId>
+      <version>${wiremock.version}</version>
       <scope>test</scope>
     </dependency>
     <dependency>

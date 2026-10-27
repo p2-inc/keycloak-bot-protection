@@ -1,20 +1,27 @@
 package io.phasetwo.keycloak.botprotection;
 
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.hasKey;
 
+import io.phasetwo.keycloak.botprotection.verifier.CaptchaVerifierSpi;
+import io.phasetwo.keycloak.botprotection.verifier.recaptcha.RecaptchaEnterpriseVerifier;
+import io.phasetwo.keycloak.botprotection.verifier.turnstile.TurnstileVerifier;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.keycloak.representations.info.ProviderRepresentation;
+import org.keycloak.representations.info.SpiInfoRepresentation;
 
-/**
- * Smoke test: the server starts with the extension jar and the admin API answers. Keycloak lists an
- * SPI in server info only once it has a provider, so SPI registration is asserted by the first
- * vendor's tests rather than here.
- */
+/** Smoke test: the server starts with the extension and registers its SPI and vendors. */
 @EnabledIfSystemProperty(named = "include.integration", matches = "true")
 class ExtensionLoadedTest extends AbstractTestBase {
 
   @Test
-  void serverStartsWithExtension() {
-    assertNotNull(keycloak.serverInfo().getInfo().getSystemInfo().getVersion());
+  void registersCaptchaVerifiers() {
+    Map<String, SpiInfoRepresentation> spis = keycloak.serverInfo().getInfo().getProviders();
+    assertThat(spis, hasKey(CaptchaVerifierSpi.NAME));
+    Map<String, ProviderRepresentation> vendors = spis.get(CaptchaVerifierSpi.NAME).getProviders();
+    assertThat(vendors, hasKey(TurnstileVerifier.VENDOR));
+    assertThat(vendors, hasKey(RecaptchaEnterpriseVerifier.VENDOR));
   }
 }
