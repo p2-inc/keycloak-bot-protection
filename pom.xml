@@ -57,6 +57,7 @@
     <jacoco.version>0.8.14</jacoco.version>
     <httpclient.version>4.5.14</httpclient.version>
     <wiremock.version>3.13.1</wiremock.version>
+    <greenmail.version>2.1.8</greenmail.version>
     <ossrh.url>https://ossrh-staging-api.central.sonatype.com</ossrh.url>
     <include.cypress>false</include.cypress>
     <include.integration>false</include.integration>
@@ -286,6 +287,12 @@
       <groupId>org.wiremock</groupId>
       <artifactId>wiremock-standalone</artifactId>
       <version>${wiremock.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.icegreen</groupId>
+      <artifactId>greenmail</artifactId>
+      <version>${greenmail.version}</version>
       <scope>test</scope>
     </dependency>
     <dependency>
