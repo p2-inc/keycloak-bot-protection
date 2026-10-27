@@ -15,7 +15,20 @@ Java 21. Integration tests use Testcontainers with `quay.io/phasetwo/keycloak-cr
 A single jar dropped into Keycloak's `providers/`. Providers register with `@AutoService`; there is no framework. The design lives in `docs/design/design.md`; start there.
 
 - `BotProtection`: constants (realm config keys, provider ids, event detail names).
-- `verifier/`: the `captcha-verifier` SPI (`CaptchaVerifierSpi`, `CaptchaVerifierProvider`, factory) and its data classes. Vendors implement it; the verdict policy, not the verifier, decides pass/flag/block.
+- `verifier/`: the `captcha-verifier` SPI (`CaptchaVerifierSpi`, `CaptchaVerifierProvider`, factory) and its data classes. Vendors implement it; the verdict policy, not the verifier, decides pass/flag/block. Verifiers never throw for vendor problems; they return a `VerificationStatus`.
+- `verifier/http/VendorHttp`: POST helper over Keycloak's shared HTTP client with a per-request timeout.
+- `verifier/turnstile/`: Cloudflare Turnstile (provider id `turnstile`).
+- `verifier/recaptcha/`: reCAPTCHA Enterprise score keys (provider id `recaptcha-enterprise`). Its request URL carries the API key; never log the URL or an exception message that could contain it.
+- `policy/VerdictPolicy`: maps a `VerificationResult` plus `PolicyConfig` to a `Verdict` (PASS / FLAG / BLOCK with a `Reason`). Pure logic, unit-tested as a truth table.
+
+## Server configuration
+
+| Env | Default |
+|---|---|
+| `KC_SPI_CAPTCHA_VERIFIER_TURNSTILE_SITEVERIFY_URL` | Cloudflare's siteverify URL (override for tests) |
+| `KC_SPI_CAPTCHA_VERIFIER_TURNSTILE_TIMEOUT_MS` | 3000 |
+| `KC_SPI_CAPTCHA_VERIFIER_RECAPTCHA_ENTERPRISE_BASE_URL` | `https://recaptchaenterprise.googleapis.com` (override for tests) |
+| `KC_SPI_CAPTCHA_VERIFIER_RECAPTCHA_ENTERPRISE_TIMEOUT_MS` | 3000 |
 
 ## Key Design Constraints
 
@@ -25,6 +38,13 @@ A single jar dropped into Keycloak's `providers/`. Providers register with `@Aut
 - No hard dependency on Infinispan; counters go through the store SPI.
 - No dependency on keycloak-magic-link in either direction.
 - This repository will be public: no customer names, hostnames, IPs, realm or client names, or incident details anywhere, including commits and PRs.
+
+## Test Infrastructure
+
+- Unit tests run vendors against an in-process WireMock (`WireMockExtension`) with a plain Apache HTTP client.
+- `TurnstileLiveTest` calls the real Turnstile endpoint with Cloudflare's documented test secrets; it runs only with `-Pintegration-tests` because it needs network access.
+- `AbstractTestBase` starts Keycloak in a container; each integration test class must carry `@EnabledIfSystemProperty(named = "include.integration", matches = "true")`.
+- Javadoc runs on source before Lombok, so never put a Lombok-generated type (e.g. a `@Builder` class) in a method signature.
 
 ## Conventions
 
