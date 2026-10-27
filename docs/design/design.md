@@ -170,7 +170,13 @@ Direct grant has no page. Two cooperating pieces enforce the gate before any pas
 - **`ext-direct-grant-role-gate` authenticator.** Placed in the direct-grant flow after "Username Validation" and before "Password". It allows only users holding a configured role. A user lookup is cheap; the password hash is what we avoid. Same events.
 - **Docs:** the README covers disabling the grant on built-in clients (`admin-cli`, `account-console`, `security-admin-console`) where unused, the migration to authorization code with PKCE, and why edge rules cannot target `client_id` in a POST body.
 
-Open item: confirm that `RESOURCE_OWNER_PASSWORD_CREDENTIALS_REQUEST` is raised before credential validation on 26.0 and current 26.x, with an integration test, and fall back to the authenticator alone if not.
+As built (2026-10-27):
+
+- **Event timing confirmed.** On 26.0 through current 26.x the token endpoint authenticates the client, checks that the client allows the grant, raises `RESOURCE_OWNER_PASSWORD_CREDENTIALS_REQUEST`, and only then creates the authentication session and runs the direct-grant flow. `DirectGrantTest.deniedBeforeThePasswordIsChecked` proves it on every CI version: a wrong password gets the gate's answer, not `invalid_grant`, and the brute-force counter stays at zero.
+- **Executor rule.** Config keys `mode` (`enforce` or `monitor`), `allowed-clients` and `allowed-cidrs`. A request passes only when it matches every list that is set; with neither set, every password grant is denied. CIDRs accept IP literals only (no DNS) and are validated when the client profile is saved. The address is Keycloak's view of the client IP, after its proxy settings.
+- **Executor answer.** `400 unauthorized_client` with description `direct_grant_denied` (RFC 6749 defines `unauthorized_client` for exactly this case). The executor has no access to the request's event builder, so Keycloak records the event itself: error `unauthorized_client`, with `direct_grant_denied` in the `reason` detail on 26.0 and in `client_policy_error_detail` on newer versions. Monitor mode logs each would-be denial at INFO (realm, client, address) because there is no event to annotate. Successful password grants already appear in the event store as `LOGIN` events with the client and address, which is the inventory to build allowlists from.
+- **Built-in alternative.** Keycloak's own `reject-ropc-grant` executor denies the grant outright. Ours adds the allowlists and monitor mode.
+- **Role gate answer.** A user without the role gets exactly the response a wrong password gets, so the gate is not an account-existence oracle by content. Keycloak changed that response from 401 to 400 in 26.6 (keycloak issue 45812), so the gate picks the status from the running server's version. It uses `forceChallenge`, which does not count toward brute-force lockout. The gate skips the password hash, so a role-less existing user is answered faster than an unknown user (which gets Keycloak's dummy hash); this timing difference is accepted because avoiding the hash is the point, and the executor, which runs before any lookup, has no such difference. A missing or unknown role answers 503 and records `bp_reason=not_configured`, in both modes.
 
 ### `ext-bp-send-throttle`
 
@@ -363,12 +369,11 @@ This is higher than the brief's 18–22 days because v1 now ships all five vendo
 - **Passkey conditional UI** differs across 26.x; feature-probed, and the bypass is off when the feature is absent.
 - **Score false positives:** start realms in monitor mode, read the score distribution from events and metrics, then enforce.
 - **CockroachDB load from the `jpa` store:** restricted to low-volume cooldowns with upserts.
-- **Client-policy event timing** may differ across versions (open item above).
 
 ## Open items
 
 1. ~~Infinispan store cache strategy.~~ Resolved 2026-10-27: the store is built on Keycloak's `SingleUseObjectProvider` (see Store SPI).
-2. Client-policy event timing for direct grant on 26.0 vs current.
+2. ~~Client-policy event timing for direct grant on 26.0 vs current.~~ Resolved 2026-10-27: the event is raised before the direct-grant flow on every supported version (see Direct-grant gate).
 3. ~~Monitor mode and missing config.~~ Decided 2026-10-26: configuration errors fail closed in monitor mode too. `PUT /config` validation plus a startup warning for each realm that has a protected flow but no vendor config make it hard to hit by accident.
 4. Device-grant coverage depends on the verification page running the browser flow, so confirm this on 26.0.
 5. ~~`POST /config/test` in v1.~~ Decided 2026-10-26: deferred past v1; PUT-time validation covers most mistakes.
