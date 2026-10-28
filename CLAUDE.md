@@ -17,8 +17,12 @@ A single jar dropped into Keycloak's `providers/`. Providers register with `@Aut
 - `BotProtection`: constants (realm config keys, provider ids, event detail names).
 - `verifier/`: the `captcha-verifier` SPI (`CaptchaVerifierSpi`, `CaptchaVerifierProvider`, factory) and its data classes. Vendors implement it; the verdict policy, not the verifier, decides pass/flag/block. Verifiers never throw for vendor problems; they return a `VerificationStatus`.
 - `verifier/http/VendorHttp`: POST helper over Keycloak's shared HTTP client with a per-request timeout.
+- `verifier/siteverify/SiteverifyVerifier`: shared base for vendors with a siteverify form API (secret + token in, `success` / `error-codes` / `challenge_ts` / `hostname` out). Subclasses supply params, error-code mapping and score.
 - `verifier/turnstile/`: Cloudflare Turnstile (provider id `turnstile`).
 - `verifier/recaptcha/`: reCAPTCHA Enterprise score keys (provider id `recaptcha-enterprise`). Its request URL carries the API key; never log the URL or an exception message that could contain it.
+- `verifier/recaptcha/RecaptchaV3Verifier`: reCAPTCHA v3 through classic siteverify (provider id `recaptcha-v3`); score as given.
+- `verifier/hcaptcha/`: hCaptcha (provider id `hcaptcha`); sends `sitekey`; the Enterprise risk score is inverted (1 - risk) so higher means human.
+- `verifier/altcha/`: ALTCHA proof of work (provider id `altcha`), verified locally. `AltchaChallenges` implements the protocol (SHA-256, HMAC-signed challenge; the salt carries `expires` and `action`). `AltchaChallengeResource` serves `GET /realms/{realm}/bot-protection/altcha/challenge?action=` publicly, 404 unless the realm uses ALTCHA. Each solution is accepted once (store `putIfAbsent` until expiry). `complete()` generates the `hmac-key` on PUT when none is given.
 - `config/RealmVendorConfig`: reads and writes the realm's vendor config (realm attributes `_providerConfig.bot-protection.*`) and resolves vault references for sensitive keys.
 - `config/BotProtectionAdminResource`: the admin REST API below. `BotProtectionAdminResourceProviderFactory` mounts it through a dynamic proxy and `AdminAccess` calls the permission checks reflectively, because `AdminPermissionEvaluator` changed package in KC 26.3. Both are integration-tested on 26.0.8 and 26.8.1; keep it that way.
 - `auth/CaptchaGate`: the CAPTCHA check every protected step shares. `prepare(form)` adds the widget loader script (`LoginFormsProvider.addScript`), template attributes and the vendor's CSP frame origins (`SecurityHeadersOptions.allowFrameSrc`); `verify(...)` returns a `Verdict`; `record(...)` adds `bp_*` event details and the `bp.verdict` / `bp.score` auth notes; `notConfigured(...)` fails closed with a 503 page.
@@ -45,12 +49,12 @@ Realm attributes `_providerConfig.bot-protection.<key>`, managed through the RES
 
 | Key | Notes |
 |---|---|
-| `vendor` | `turnstile` or `recaptcha-enterprise` |
+| `vendor` | `turnstile`, `recaptcha-v3`, `recaptcha-enterprise`, `hcaptcha`, or `altcha` |
 | `site-key` | public |
-| `secret` | Turnstile; sensitive |
+| `secret` | Turnstile, reCAPTCHA v3, hCaptcha; sensitive |
 | `project-id` | reCAPTCHA Enterprise |
 | `api-key` | reCAPTCHA Enterprise; sensitive |
-| `hmac-key` | reserved for ALTCHA; sensitive |
+| `hmac-key` | ALTCHA; sensitive; generated when a PUT omits it (so omitting it rotates the key) |
 | `hostnames` | comma-separated allowed hostnames |
 | `send-remote-ip` | `true` or `false` |
 
@@ -63,10 +67,11 @@ Sensitive values are masked by our API, but Keycloak's own realm API returns all
 | GET | `/admin/realms/{realm}/bot-protection/config` | view-realm | `{vendor, config}`; sensitive values masked as `**secret**`, vault references shown as stored |
 | PUT | `/admin/realms/{realm}/bot-protection/config` | manage-realm | replace; omitted keys removed; a masked value keeps the stored one; validated by the vendor's verifier; 400 with `{errors: [...]}`; admin event |
 | DELETE | `/admin/realms/{realm}/bot-protection/config` | manage-realm | remove; protected flows then fail closed; admin event |
+| GET | `/realms/{realm}/bot-protection/altcha/challenge?action=` | public | a new ALTCHA challenge; 404 unless the realm's vendor is `altcha`; `Cache-Control: no-store` |
 
 ## Theme contract
 
-Every protected page gets the loader script automatically. Custom themes (Keycloakify, phasetwo-ui) can instead read these attributes: `captchaRequired`, `captchaVendor`, `captchaSiteKey`, `captchaAction`, `captchaScriptUrl`, `captchaFieldName`, `captchaLoaderScript` (the URL already added to `scripts`; a theme that renders its own widget should not also render it). Messages: `bpCaptchaFailed`, `bpNotConfigured`, `bpCaptchaTitle`, `bpCaptchaInstruction`, `bpContinue`. The CAPTCHA step's page is `bp-captcha.ftl`; Keycloakify themes need a page for that id.
+Every protected page gets the loader script automatically. Custom themes (Keycloakify, phasetwo-ui) can instead read these attributes: `captchaRequired`, `captchaVendor`, `captchaSiteKey`, `captchaAction`, `captchaScriptUrl`, `captchaFieldName`, `captchaParams` (vendor extras, e.g. ALTCHA's `challenge` path), `captchaLoaderScript` (the URL already added to `scripts`; a theme that renders its own widget should not also render it). Messages: `bpCaptchaFailed`, `bpNotConfigured`, `bpCaptchaTitle`, `bpCaptchaInstruction`, `bpContinue`. The CAPTCHA step's page is `bp-captcha.ftl`; Keycloakify themes need a page for that id.
 
 ## Server configuration
 
@@ -76,6 +81,12 @@ Every protected page gets the loader script automatically. Custom themes (Keyclo
 | `KC_SPI_CAPTCHA_VERIFIER_TURNSTILE_TIMEOUT_MS` | 3000 |
 | `KC_SPI_CAPTCHA_VERIFIER_RECAPTCHA_ENTERPRISE_BASE_URL` | `https://recaptchaenterprise.googleapis.com` (override for tests) |
 | `KC_SPI_CAPTCHA_VERIFIER_RECAPTCHA_ENTERPRISE_TIMEOUT_MS` | 3000 |
+| `KC_SPI_CAPTCHA_VERIFIER_RECAPTCHA_V3_SITEVERIFY_URL` | Google's siteverify URL (override for tests) |
+| `KC_SPI_CAPTCHA_VERIFIER_RECAPTCHA_V3_TIMEOUT_MS` | 3000 |
+| `KC_SPI_CAPTCHA_VERIFIER_HCAPTCHA_SITEVERIFY_URL` | `https://api.hcaptcha.com/siteverify` (override for tests) |
+| `KC_SPI_CAPTCHA_VERIFIER_HCAPTCHA_TIMEOUT_MS` | 3000 |
+| `KC_SPI_CAPTCHA_VERIFIER_ALTCHA_MAX_NUMBER` | 100000 (difficulty; minimum 1000) |
+| `KC_SPI_CAPTCHA_VERIFIER_ALTCHA_EXPIRES_SECONDS` | 600 (challenge lifetime; minimum 30) |
 | `KC_SPI_BOT_PROTECTION_STORE_PROVIDER` | `keycloak`; or `memory` |
 | `KC_SPI_BOT_PROTECTION_STORE_MEMORY_MAX_ENTRIES` | 100000 |
 
@@ -98,7 +109,7 @@ Every protected page gets the loader script automatically. Custom themes (Keyclo
 - `AbstractTestBase` also runs GreenMail as an SMTP server (`mail`), reachable from the container the same way; `SendThrottleTest` counts real emails and follows the emailed reset link.
 - `auth/BrowserLogin` drives the browser flow over plain HTTP like a scripted attacker. It keeps its own cookie jar because Keycloak's session cookies are `Secure` and Java's CookieManager drops them over HTTP.
 - `auth/FlowTestSupport` sets up the per-test realm (client, user `alice`, events, brute force, Turnstile against WireMock) and flow helpers. `UsernamePasswordFormTest`, `UsernameFormTest`, `CaptchaStepTest` (browser and reset-credentials) and `RegistrationTest` are the "tokenless submission must fail" suites; every new protected path needs the same. `DirectGrantTest` is the password-grant equivalent: it sets up client policies through the admin REST API and proves the gate answers before any password check.
-- The widget script has no automated test yet (Cypress comes with the theme work).
+- The widget script has no automated test yet (Cypress comes with the theme work). `VendorsTest` solves ALTCHA challenges in Java the way the widget does.
 - Javadoc runs on source before Lombok, so never put a Lombok-generated type (e.g. a `@Builder` class) in a method signature.
 
 ## Conventions

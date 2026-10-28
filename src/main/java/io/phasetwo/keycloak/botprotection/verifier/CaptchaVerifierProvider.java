@@ -36,6 +36,17 @@ public interface CaptchaVerifierProvider extends Provider {
   VerificationResult verify(VendorConfig config, VerificationRequest request);
 
   /**
+   * Fills in values the vendor can generate itself, before the configuration is validated and
+   * saved. ALTCHA generates its HMAC key here when none is given.
+   *
+   * @param config the proposed vendor configuration
+   * @return the configuration to validate and save
+   */
+  default VendorConfig complete(VendorConfig config) {
+    return config;
+  }
+
+  /**
    * Validates realm configuration before it is saved.
    *
    * @param config the proposed vendor configuration

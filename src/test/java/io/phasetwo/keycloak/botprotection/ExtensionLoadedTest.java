@@ -4,7 +4,10 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.hasKey;
 
 import io.phasetwo.keycloak.botprotection.verifier.CaptchaVerifierSpi;
+import io.phasetwo.keycloak.botprotection.verifier.altcha.AltchaVerifier;
+import io.phasetwo.keycloak.botprotection.verifier.hcaptcha.HCaptchaVerifier;
 import io.phasetwo.keycloak.botprotection.verifier.recaptcha.RecaptchaEnterpriseVerifier;
+import io.phasetwo.keycloak.botprotection.verifier.recaptcha.RecaptchaV3Verifier;
 import io.phasetwo.keycloak.botprotection.verifier.turnstile.TurnstileVerifier;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -23,5 +26,8 @@ class ExtensionLoadedTest extends AbstractTestBase {
     Map<String, ProviderRepresentation> vendors = spis.get(CaptchaVerifierSpi.NAME).getProviders();
     assertThat(vendors, hasKey(TurnstileVerifier.VENDOR));
     assertThat(vendors, hasKey(RecaptchaEnterpriseVerifier.VENDOR));
+    assertThat(vendors, hasKey(RecaptchaV3Verifier.VENDOR));
+    assertThat(vendors, hasKey(HCaptchaVerifier.VENDOR));
+    assertThat(vendors, hasKey(AltchaVerifier.VENDOR));
   }
 }
