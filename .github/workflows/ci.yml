@@ -5,10 +5,22 @@ on:
       - 'main'
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Supersede older runs of the same PR; let every push to main finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     name: Build and integration tests (Keycloak ${{ matrix.keycloak }})
-    runs-on: ubuntu-latest
+    # The full suite (Testcontainers plus Cypress, three Keycloak versions) takes about 7 minutes per
+    # version, so it runs on the org's self-hosted scale set rather than GitHub-hosted runners. The
+    # tests use only Testcontainers' random container names and host ports, so they are safe on a
+    # shared Docker daemon. Pull requests from forks run on GitHub-hosted runners instead: once this
+    # repository is public, a fork's code must never run on our own machines.
+    # To move back, set runs-on to ubuntu-latest; nothing else depends on the label.
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || 'onprem-runner-large' }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:

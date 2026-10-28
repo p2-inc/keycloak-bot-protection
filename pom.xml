@@ -59,6 +59,7 @@
     <jacoco.version>0.8.14</jacoco.version>
     <httpclient.version>4.5.14</httpclient.version>
     <wiremock.version>3.13.1</wiremock.version>
+    <testcontainers-cypress.version>1.10.0</testcontainers-cypress.version>
     <greenmail.version>2.1.8</greenmail.version>
     <ossrh.url>https://ossrh-staging-api.central.sonatype.com</ossrh.url>
     <include.cypress>false</include.cypress>
@@ -67,6 +68,20 @@
 
   <build>
     <finalName>${project.artifactId}</finalName>
+    <testResources>
+      <testResource>
+        <directory>src/test/resources</directory>
+      </testResource>
+      <!-- CypressContainer mounts the e2e project from the test classpath. -->
+      <testResource>
+        <directory>src/test/e2e</directory>
+        <targetPath>e2e</targetPath>
+        <excludes>
+          <exclude>node_modules/**</exclude>
+          <exclude>cypress/reports/**</exclude>
+        </excludes>
+      </testResource>
+    </testResources>
     <plugins>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
@@ -124,7 +139,7 @@
   </build>
 
   <profiles>
-    <!-- CI runs: mvn verify -Pcypress-tests,integration-tests. Cypress is empty until the theme pages land. -->
+    <!-- CI runs: mvn verify -Pcypress-tests,integration-tests. Cypress needs Docker; see CaptchaWidgetCypressTest. -->
     <profile>
       <id>cypress-tests</id>
       <properties>
@@ -297,6 +312,12 @@
       <groupId>org.wiremock</groupId>
       <artifactId>wiremock-standalone</artifactId>
       <version>${wiremock.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.github.wimdeblauwe</groupId>
+      <artifactId>testcontainers-cypress</artifactId>
+      <version>${testcontainers-cypress.version}</version>
       <scope>test</scope>
     </dependency>
     <dependency>

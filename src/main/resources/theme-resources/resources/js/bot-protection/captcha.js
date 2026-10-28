@@ -118,7 +118,12 @@
   function altcha(form) {
     var hidden = hiddenField(form);
     var path = params.get("challenge");
-    if (!path || !window.crypto || !window.crypto.subtle || !window.fetch) return;
+    if (!path || !window.fetch) return;
+    if (!window.crypto || !window.crypto.subtle) {
+      // Web Crypto exists only in secure contexts: HTTPS, or http://localhost.
+      console.warn("bot-protection: ALTCHA needs a secure context (HTTPS); cannot solve the challenge");
+      return;
+    }
     var pending = null;
     var solvedUntil = 0;
 
