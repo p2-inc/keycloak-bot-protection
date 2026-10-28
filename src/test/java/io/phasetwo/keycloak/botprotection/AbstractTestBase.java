@@ -6,9 +6,11 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.icegreen.greenmail.util.GreenMail;
 import com.icegreen.greenmail.util.ServerSetupTest;
 import dasniko.testcontainers.keycloak.KeycloakContainer;
+import io.restassured.RestAssured;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.keycloak.admin.client.Keycloak;
@@ -78,6 +80,7 @@ public abstract class AbstractTestBase {
             .withEnv(
                 "KC_SPI_CAPTCHA_VERIFIER_HCAPTCHA_SITEVERIFY_URL",
                 vendorUrl("/hcaptcha/siteverify"))
+            .withEnabledMetrics()
             .withProviderClassesFrom("target/classes");
     // The extension runs inside the server, so coverage is collected there. Skipped when the agent
     // has not been staged (plain `mvn test` or an IDE run).
@@ -134,6 +137,35 @@ public abstract class AbstractTestBase {
   /** Base auth server URL, e.g. {@code http://localhost:32768/auth}. */
   public static String getAuthUrl() {
     return container.getAuthServerUrl();
+  }
+
+  /**
+   * Sums the samples of a metric whose labels include the given ones, as scraped from the
+   * management interface. Meters outlive the per-test realms, so compare before and after.
+   *
+   * @param name the Prometheus name, e.g. {@code keycloak_bot_protection_verdicts_total}
+   * @param labels labels every counted sample must carry
+   * @return the sum, 0 when no sample matches
+   */
+  public static double metric(String name, Map<String, String> labels) {
+    String body =
+        RestAssured.given()
+            .get(container.getMgmtServerUrl() + "/metrics")
+            .then()
+            .statusCode(200)
+            .extract()
+            .asString();
+    double sum = 0;
+    for (String line : body.split("\n")) {
+      if (!line.startsWith(name + "{")) continue;
+      int close = line.lastIndexOf('}');
+      String labelText = line.substring(name.length() + 1, close);
+      boolean matches =
+          labels.entrySet().stream()
+              .allMatch(e -> labelText.contains(e.getKey() + "=\"" + e.getValue() + "\""));
+      if (matches) sum += Double.parseDouble(line.substring(close + 1).trim());
+    }
+    return sum;
   }
 
   /** Current admin bearer token, for rest-assured {@code given().auth().oauth2(...)}. */

@@ -47,6 +47,8 @@
     <keycloak.version>26.0.8</keycloak.version>
     <keycloak-test.version>26.8.1</keycloak-test.version>
     <keycloak-admin-client.version>26.0.9</keycloak-admin-client.version>
+    <!-- The Micrometer that Keycloak 26.0's Quarkus ships; the server provides it at runtime. -->
+    <micrometer.version>1.13.5</micrometer.version>
     <lombok.version>1.18.46</lombok.version>
     <auto-service.version>1.1.1</auto-service.version>
     <junit-jupiter.version>5.12.1</junit-jupiter.version>
@@ -243,6 +245,14 @@
       <groupId>org.apache.httpcomponents</groupId>
       <artifactId>httpclient</artifactId>
       <version>${httpclient.version}</version>
+      <scope>provided</scope>
+    </dependency>
+
+    <!-- Keycloak's Quarkus runtime provides Micrometer and backs its global registry. -->
+    <dependency>
+      <groupId>io.micrometer</groupId>
+      <artifactId>micrometer-core</artifactId>
+      <version>${micrometer.version}</version>
       <scope>provided</scope>
     </dependency>
 

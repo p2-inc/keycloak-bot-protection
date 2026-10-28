@@ -1,6 +1,7 @@
 package io.phasetwo.keycloak.botprotection.auth.directgrant;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.phasetwo.keycloak.botprotection.metrics.BotProtectionMetrics;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.extern.jbosslog.JBossLog;
@@ -71,6 +72,8 @@ public class DirectGrantGateExecutor
     String reason = denial(clientId, ip);
     if (reason == null) return;
     String realm = session.getContext().getRealm().getName();
+    BotProtectionMetrics.get()
+        .directGrantDenied(realm, "client_policy", reason, configuration.isMonitor());
     if (configuration.isMonitor()) {
       log.infof(
           "Direct grant would be denied (%s) in realm %s: client %s from %s",
