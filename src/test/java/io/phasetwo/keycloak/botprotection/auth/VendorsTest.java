@@ -13,7 +13,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.restassured.http.ContentType;
 import io.restassured.path.json.JsonPath;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -38,16 +37,6 @@ class VendorsTest extends FlowTestSupport {
     updateRealm(r -> r.setBrowserFlow(FLOW));
   }
 
-  int putConfig(String vendorId, Map<String, String> config) {
-    return given()
-        .auth()
-        .oauth2(getAdminAccessToken())
-        .contentType(ContentType.JSON)
-        .body(Map.of("vendor", vendorId, "config", config))
-        .put(getAuthUrl() + "/admin/realms/" + TEST_REALM + "/bot-protection/config")
-        .statusCode();
-  }
-
   /** Loads the login page, checks the widget loader, and submits the given token field. */
   HttpResponse<String> login(String vendorId, String field, String token) throws Exception {
     BrowserLogin browser = browser();
@@ -62,7 +51,7 @@ class VendorsTest extends FlowTestSupport {
 
   @Test
   void recaptchaV3() throws Exception {
-    assertEquals(204, putConfig("recaptcha-v3", Map.of("site-key", "k", "secret", "s")));
+    assertEquals(204, putVendorConfig("recaptcha-v3", Map.of("site-key", "k", "secret", "s")));
     vendor.stubFor(
         post(urlEqualTo("/recaptcha-v3/siteverify"))
             .willReturn(okJson("{\"success\":true,\"score\":0.9,\"action\":\"login\"}")));
@@ -78,7 +67,7 @@ class VendorsTest extends FlowTestSupport {
 
   @Test
   void recaptchaV3WrongActionIsBlocked() throws Exception {
-    assertEquals(204, putConfig("recaptcha-v3", Map.of("site-key", "k", "secret", "s")));
+    assertEquals(204, putVendorConfig("recaptcha-v3", Map.of("site-key", "k", "secret", "s")));
     vendor.stubFor(
         post(urlEqualTo("/recaptcha-v3/siteverify"))
             .willReturn(okJson("{\"success\":true,\"score\":0.9,\"action\":\"register\"}")));
@@ -89,7 +78,7 @@ class VendorsTest extends FlowTestSupport {
 
   @Test
   void hcaptcha() throws Exception {
-    assertEquals(204, putConfig("hcaptcha", Map.of("site-key", "k", "secret", "s")));
+    assertEquals(204, putVendorConfig("hcaptcha", Map.of("site-key", "k", "secret", "s")));
     vendor.stubFor(
         post(urlEqualTo("/hcaptcha/siteverify")).willReturn(okJson("{\"success\":true}")));
 
@@ -135,7 +124,7 @@ class VendorsTest extends FlowTestSupport {
 
   @Test
   void altchaGeneratesItsKeyAndAcceptsEachSolutionOnce() throws Exception {
-    assertEquals(204, putConfig("altcha", Map.of()));
+    assertEquals(204, putVendorConfig("altcha", Map.of()));
     String masked =
         given()
             .auth()
@@ -158,7 +147,7 @@ class VendorsTest extends FlowTestSupport {
 
   @Test
   void altchaSolutionForAnotherActionIsBlocked() throws Exception {
-    assertEquals(204, putConfig("altcha", Map.of()));
+    assertEquals(204, putVendorConfig("altcha", Map.of()));
     assertFalse(
         BrowserLogin.redirectedToClient(login("altcha", "altcha", solveAltcha("register"))));
     assertThat(events("LOGIN_ERROR").get(0).get("error"), is("captcha_mismatch"));

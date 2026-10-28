@@ -167,6 +167,13 @@ A conditional authenticator.
 - **Use:** wrap an OTP or email-OTP sub-flow so a risky login steps up instead of being blocked.
 - **No verdict:** when no CAPTCHA ran in this flow (for example, a passkey login), it does not match by default; this is configurable.
 
+As built (2026-10-28):
+
+- **Config.** `bp-match-flag` (default on), `bp-score-below` (empty by default, so off), `bp-no-verdict` (`no-match` by default, or `match`), and `bp-negate`. Negate inverts the verdict-based answer only; the no-verdict answer is used as configured, so negating never turns "no CAPTCHA ran" into a step-up by accident.
+- **Notes keep the riskiest result.** When several CAPTCHA steps run in one authentication session (or a user retries the form), a FLAG stays a FLAG and the lowest score is kept. Passing a later check does not clear an earlier warning.
+- **Monitor mode pairs with it.** A check monitor mode would have blocked becomes a FLAG, so a realm can roll out with monitor mode plus this condition around OTP and step up exactly the logins enforce mode would block.
+- **Tested** with Keycloak's Deny Access authenticator standing in for OTP inside the conditional sub-flow (`BotRiskStepUpTest`): a clean login skips it, and a vendor outage, a monitor-mode tokenless login, and a score under the condition's threshold all run it.
+
 ### Direct-grant gate
 
 Direct grant has no page. Two cooperating pieces enforce the gate before any password hash:
@@ -316,6 +323,17 @@ Micrometer metrics (through Keycloak's Quarkus registry) carry labels for realm,
 - counter `keycloak_bot_protection_verdicts_total`;
 - histogram `keycloak_bot_protection_verify_seconds`;
 - counter `keycloak_bot_protection_direct_grant_denied_total`.
+
+As built (2026-10-28): the meters go to Micrometer's global registry, which Keycloak's Quarkus runtime backs with its Prometheus registry, so they appear on the management interface's `/metrics` when the server runs with `metrics-enabled=true`. Names and labels:
+
+| Prometheus name | Labels |
+|---|---|
+| `keycloak_bot_protection_verdicts_total` | `realm`, `vendor` (`none` when unconfigured), `path` (`login`, `username`, `verify` for the CAPTCHA step, `register`), `verdict`, `reason` |
+| `keycloak_bot_protection_verify_seconds` (histogram, buckets 0.1 s to 5 s) | `realm`, `vendor`, `status`; only verifications that reached the vendor (or ALTCHA's local check) |
+| `keycloak_bot_protection_direct_grant_denied_total` | `realm`, `gate` (`client_policy` or `role`), `reason`, `mode` |
+| `keycloak_bot_protection_send_throttled_total` | `realm`, `limit` (`user` or `ip`), `mode` |
+
+Monitor-mode would-be denials are counted with `mode="MONITOR"`. For the client-policy executor, which cannot write events in monitor mode, the metric and the INFO log line are the only record.
 
 No tokens or secrets are ever logged; IPs are logged at debug only.
 

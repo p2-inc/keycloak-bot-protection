@@ -76,6 +76,8 @@ class SendThrottleTest extends FlowTestSupport {
 
   @Test
   void secondRequestWithinCooldownSendsNothingAndLooksTheSame() throws Exception {
+    Map<String, String> labels = Map.of("realm", TEST_REALM, "limit", "user", "mode", "ENFORCE");
+    double before = metric("keycloak_bot_protection_send_throttled_total", labels);
     HttpResponse<String> first = requestReset("alice");
     HttpResponse<String> second = requestReset("alice");
     assertEquals(1, emails());
@@ -84,6 +86,7 @@ class SendThrottleTest extends FlowTestSupport {
     assertThat(second.body(), containsString(EMAIL_SENT));
     assertEquals(1, throttled().size());
     assertThat(details(throttled().get(0)).get("bp_throttle"), is("user"));
+    assertEquals(before + 1, metric("keycloak_bot_protection_send_throttled_total", labels));
   }
 
   @Test

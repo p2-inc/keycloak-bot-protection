@@ -12,6 +12,7 @@ import static io.phasetwo.keycloak.botprotection.BotProtection.NOTE_SCORE;
 import static io.phasetwo.keycloak.botprotection.BotProtection.NOTE_VERDICT;
 
 import io.phasetwo.keycloak.botprotection.config.RealmVendorConfig;
+import io.phasetwo.keycloak.botprotection.metrics.BotProtectionMetrics;
 import io.phasetwo.keycloak.botprotection.policy.Decision;
 import io.phasetwo.keycloak.botprotection.policy.PolicyConfig;
 import io.phasetwo.keycloak.botprotection.policy.Verdict;
@@ -58,6 +59,7 @@ public class CaptchaGate {
   private final KeycloakSession session;
   private final RealmModel realm;
   private final ExecutionConfig config;
+  private final String path;
   private final String action;
   private final VerdictPolicy policy = new VerdictPolicy();
 
@@ -89,6 +91,7 @@ public class CaptchaGate {
     this.session = session;
     this.realm = realm;
     this.config = new ExecutionConfig(executionConfig);
+    this.path = defaultAction;
     this.action = config.action(defaultAction);
   }
 
@@ -175,7 +178,9 @@ public class CaptchaGate {
   }
 
   /**
-   * Adds the verdict to an event and, unless blocked, to auth notes for later steps.
+   * Adds the verdict to an event and metrics and, unless blocked, to auth notes for later steps.
+   * The notes keep the riskiest result of the authentication session: a FLAG stays a FLAG and the
+   * lowest score is kept, so passing a later check does not clear an earlier warning.
    *
    * @param event the event being built
    * @param authSession the authentication session
@@ -192,9 +197,34 @@ public class CaptchaGate {
     event.detail(DETAIL_LATENCY, Long.toString(r.getLatencyMillis()));
     if (r.getScore() != null) event.detail(DETAIL_SCORE, r.getScore().toString());
     if (verdict.wouldBlock()) event.detail(DETAIL_WOULD_BLOCK, "true");
+    BotProtectionMetrics.get().verdict(realm.getName(), vendor, path, verdict);
     if (verdict.decision() != Decision.BLOCK) {
-      authSession.setAuthNote(NOTE_VERDICT, verdict.decision().name());
-      if (r.getScore() != null) authSession.setAuthNote(NOTE_SCORE, r.getScore().toString());
+      if (!Decision.FLAG.name().equals(authSession.getAuthNote(NOTE_VERDICT))) {
+        authSession.setAuthNote(NOTE_VERDICT, verdict.decision().name());
+      }
+      Double lowest = lower(parseScore(authSession.getAuthNote(NOTE_SCORE)), r.getScore());
+      if (lowest != null) authSession.setAuthNote(NOTE_SCORE, lowest.toString());
+    }
+  }
+
+  private static Double lower(Double a, Double b) {
+    if (a == null) return b;
+    if (b == null) return a;
+    return Math.min(a, b);
+  }
+
+  /**
+   * Parses a score auth note.
+   *
+   * @param note the note value, or null
+   * @return the score, or null when absent or unparseable
+   */
+  public static Double parseScore(String note) {
+    if (note == null || note.isBlank()) return null;
+    try {
+      return Double.valueOf(note.trim());
+    } catch (NumberFormatException e) {
+      return null;
     }
   }
 

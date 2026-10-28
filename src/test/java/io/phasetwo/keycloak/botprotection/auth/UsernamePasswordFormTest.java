@@ -58,6 +58,9 @@ class UsernamePasswordFormTest extends FlowTestSupport {
 
   @Test
   void tokenlessPostWithCorrectPasswordIsBlocked() throws Exception {
+    Map<String, String> labels =
+        Map.of("realm", TEST_REALM, "path", "login", "verdict", "BLOCK", "reason", "MISSING");
+    double before = metric("keycloak_bot_protection_verdicts_total", labels);
     HttpResponse<String> response = login(PASSWORD, null);
     assertEquals(200, response.statusCode());
     assertThat(response.body(), containsString(CAPTCHA_ERROR));
@@ -67,6 +70,7 @@ class UsernamePasswordFormTest extends FlowTestSupport {
     List<Map<String, Object>> errors = events("LOGIN_ERROR");
     assertThat(errors.get(0).get("error"), is("captcha_missing"));
     assertThat(details(errors.get(0)).get("bp_verdict"), is("BLOCK"));
+    assertEquals(before + 1, metric("keycloak_bot_protection_verdicts_total", labels));
   }
 
   @Test
@@ -92,6 +96,9 @@ class UsernamePasswordFormTest extends FlowTestSupport {
   @Test
   void validTokenAndPasswordLogsIn() throws Exception {
     vendorAccepts();
+    Map<String, String> labels =
+        Map.of("realm", TEST_REALM, "vendor", "turnstile", "status", "VALID");
+    double timedBefore = metric("keycloak_bot_protection_verify_seconds_count", labels);
     HttpResponse<String> response = login(PASSWORD, "tok");
     assertTrue(BrowserLogin.redirectedToClient(response), "expected redirect, got " + response);
     vendor.verify(
@@ -101,6 +108,7 @@ class UsernamePasswordFormTest extends FlowTestSupport {
     Map<String, String> details = details(events("LOGIN").get(0));
     assertThat(details.get("bp_verdict"), is("PASS"));
     assertThat(details.get("bp_vendor"), is("turnstile"));
+    assertEquals(timedBefore + 1, metric("keycloak_bot_protection_verify_seconds_count", labels));
   }
 
   @Test

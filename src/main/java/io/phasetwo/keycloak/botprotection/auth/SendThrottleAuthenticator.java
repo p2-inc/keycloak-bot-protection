@@ -4,6 +4,7 @@ import static io.phasetwo.keycloak.botprotection.BotProtection.DETAIL_MODE;
 import static io.phasetwo.keycloak.botprotection.BotProtection.DETAIL_THROTTLE;
 import static io.phasetwo.keycloak.botprotection.BotProtection.DETAIL_WOULD_BLOCK;
 
+import io.phasetwo.keycloak.botprotection.metrics.BotProtectionMetrics;
 import io.phasetwo.keycloak.botprotection.store.BotProtectionStoreProvider;
 import java.time.Duration;
 import java.util.List;
@@ -78,6 +79,7 @@ public class SendThrottleAuthenticator implements Authenticator {
       return;
     }
     context.getEvent().detail(DETAIL_THROTTLE, throttled);
+    BotProtectionMetrics.get().sendThrottled(context.getRealm().getName(), throttled, monitor);
     if (monitor) {
       context.getEvent().detail(DETAIL_MODE, "MONITOR").detail(DETAIL_WOULD_BLOCK, "true");
       context.success();

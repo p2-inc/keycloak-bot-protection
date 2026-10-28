@@ -112,20 +112,19 @@ abstract class FlowTestSupport extends AbstractTestBase {
   }
 
   void configureTurnstile() {
-    int status =
-        given()
-            .auth()
-            .oauth2(getAdminAccessToken())
-            .contentType(ContentType.JSON)
-            .body(
-                Map.of(
-                    "vendor",
-                    "turnstile",
-                    "config",
-                    Map.of("site-key", "test-site-key", "secret", "test-secret")))
-            .put(getAuthUrl() + "/admin/realms/" + TEST_REALM + "/bot-protection/config")
-            .statusCode();
-    assertEquals(204, status);
+    assertEquals(
+        204,
+        putVendorConfig("turnstile", Map.of("site-key", "test-site-key", "secret", "test-secret")));
+  }
+
+  int putVendorConfig(String vendorId, Map<String, String> config) {
+    return given()
+        .auth()
+        .oauth2(getAdminAccessToken())
+        .contentType(ContentType.JSON)
+        .body(Map.of("vendor", vendorId, "config", config))
+        .put(getAuthUrl() + "/admin/realms/" + TEST_REALM + "/bot-protection/config")
+        .statusCode();
   }
 
   void deleteVendorConfig() {

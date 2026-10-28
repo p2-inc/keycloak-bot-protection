@@ -4,6 +4,7 @@ import static io.phasetwo.keycloak.botprotection.BotProtection.DETAIL_MODE;
 import static io.phasetwo.keycloak.botprotection.BotProtection.DETAIL_REASON;
 import static io.phasetwo.keycloak.botprotection.BotProtection.DETAIL_WOULD_BLOCK;
 
+import io.phasetwo.keycloak.botprotection.metrics.BotProtectionMetrics;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.util.List;
@@ -55,6 +56,8 @@ public class DirectGrantRoleGateAuthenticator implements Authenticator {
       log.warnf(
           "%s in realm %s has no valid role configured (%s); denying",
           DirectGrantRoleGateAuthenticatorFactory.PROVIDER_ID, realm.getName(), roleName);
+      BotProtectionMetrics.get()
+          .directGrantDenied(realm.getName(), "role", "not_configured", false);
       context
           .getEvent()
           .detail(DETAIL_REASON, "not_configured")
@@ -72,6 +75,7 @@ public class DirectGrantRoleGateAuthenticator implements Authenticator {
       context.success();
       return;
     }
+    BotProtectionMetrics.get().directGrantDenied(realm.getName(), "role", "role", monitor);
     if (monitor) {
       context
           .getEvent()

@@ -118,12 +118,16 @@ class DirectGrantTest extends FlowTestSupport {
 
   @Test
   void withNoAllowlistEveryPasswordGrantIsDenied() {
+    Map<String, String> labels =
+        Map.of("realm", TEST_REALM, "gate", "client_policy", "reason", "deny", "mode", "ENFORCE");
+    double before = metric("keycloak_bot_protection_direct_grant_denied_total", labels);
     gate(Map.of());
     assertGateDenied(token(BACKEND, "alice", PASSWORD));
     assertGateDenied(token(OTHER, "alice", PASSWORD));
     List<Map<String, Object>> denials = gateDenials();
     assertEquals(2, denials.size());
     assertEquals("unauthorized_client", denials.get(0).get("error"));
+    assertEquals(before + 2, metric("keycloak_bot_protection_direct_grant_denied_total", labels));
   }
 
   @Test
@@ -224,6 +228,8 @@ class DirectGrantTest extends FlowTestSupport {
   @Test
   void roleGateDeniesOthersLikeAWrongPassword() {
     roleGateFlow(Map.of(DirectGrantRoleGateAuthenticator.ROLE, ROLE));
+    Map<String, String> labels = Map.of("realm", TEST_REALM, "gate", "role", "mode", "ENFORCE");
+    double before = metric("keycloak_bot_protection_direct_grant_denied_total", labels);
 
     Response denied = token(BACKEND, "alice", PASSWORD);
     Response unknown = token(BACKEND, "nobody", PASSWORD);
@@ -239,6 +245,8 @@ class DirectGrantTest extends FlowTestSupport {
             .orElseThrow();
     assertEquals(userId, event.get("userId"));
     assertEquals("role", details(event).get("bp_reason"));
+    // The unknown user stops at Username Validation, before the gate.
+    assertEquals(before + 1, metric("keycloak_bot_protection_direct_grant_denied_total", labels));
   }
 
   @Test
