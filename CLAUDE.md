@@ -12,7 +12,7 @@ Java 21. Integration tests use Testcontainers with `quay.io/phasetwo/keycloak-cr
 
 ## Architecture Overview
 
-A single jar dropped into Keycloak's `providers/`. Providers register with `@AutoService`; there is no framework. The design lives in `docs/design/design.md`; start there.
+A single jar dropped into Keycloak's `providers/`. Providers register with `@AutoService`; there is no framework. The design lives in `docs/design/design.md`; start there. User documentation is `README.md` (settings, REST API, events, metrics, server options) and `docs/migrating-from-magic-link-turnstile.md`; update them with any change to a provider id, setting, default, event detail or metric.
 
 - `BotProtection`: constants (realm config keys, provider ids, event detail names).
 - `verifier/`: the `captcha-verifier` SPI (`CaptchaVerifierSpi`, `CaptchaVerifierProvider`, factory) and its data classes. Vendors implement it; the verdict policy, not the verifier, decides pass/flag/block. Verifiers never throw for vendor problems; they return a `VerificationStatus`.
