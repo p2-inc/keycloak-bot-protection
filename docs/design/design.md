@@ -373,6 +373,8 @@ Integration tests (Testcontainers on `quay.io/phasetwo/keycloak-crdb`, matrix 26
 
 Cypress (per supported version): the widget renders on each `bp-*` page and on registration under `keycloak.v2`, and the CSP header includes the vendor origins.
 
+As built (2026-10-28): `CaptchaWidgetCypressTest` runs in CI on every matrix version. It covers the login form with all five vendors, registration (Turnstile) and the CAPTCHA step page (ALTCHA), all on keycloak.v2. Third-party vendor scripts are replaced by fakes that yield a known token, and the vendor stand-in accepts only that token. ALTCHA is solved in the browser for real. The CSP header is asserted by the plain-HTTP integration tests instead. ALTCHA needs a secure context, because Web Crypto exists only there; production logins run over HTTPS, and the test marks its plain-HTTP origin as secure.
+
 ## Plan and estimate
 
 | Phase | Scope | Days |
