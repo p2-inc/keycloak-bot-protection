@@ -12,7 +12,7 @@ Java 21. Integration tests use Testcontainers with `quay.io/phasetwo/keycloak-cr
 
 ## Architecture Overview
 
-A single jar dropped into Keycloak's `providers/`. Providers register with `@AutoService`; there is no framework. The design lives in `docs/design/design.md`; start there.
+A single jar dropped into Keycloak's `providers/`. Providers register with `@AutoService`; there is no framework. The design lives in `docs/design/design.md`; start there. User documentation is `README.md` (settings, REST API, events, metrics, server options) and `docs/migrating-from-magic-link-turnstile.md`; update them with any change to a provider id, setting, default, event detail or metric.
 
 - `BotProtection`: constants (realm config keys, provider ids, event detail names).
 - `verifier/`: the `captcha-verifier` SPI (`CaptchaVerifierSpi`, `CaptchaVerifierProvider`, factory) and its data classes. Vendors implement it; the verdict policy, not the verifier, decides pass/flag/block. Verifiers never throw for vendor problems; they return a `VerificationStatus`.
@@ -73,7 +73,7 @@ Sensitive values are masked by our API, but Keycloak's own realm API returns all
 
 ## Theme contract
 
-Every protected page gets the loader script automatically. Custom themes (Keycloakify, phasetwo-ui) can instead read these attributes: `captchaRequired`, `captchaVendor`, `captchaSiteKey`, `captchaAction`, `captchaScriptUrl`, `captchaFieldName`, `captchaParams` (vendor extras, e.g. ALTCHA's `challenge` path), `captchaLoaderScript` (the URL already added to `scripts`; a theme that renders its own widget should not also render it). Messages: `bpCaptchaFailed`, `bpNotConfigured`, `bpCaptchaTitle`, `bpCaptchaInstruction`, `bpContinue`. The CAPTCHA step's page is `bp-captcha.ftl`; Keycloakify themes need a page for that id.
+Every protected page gets the loader script automatically. Custom themes (Keycloakify, phasetwo-ui) can instead read these attributes: `captchaRequired`, `captchaVendor`, `captchaSiteKey`, `captchaAction`, `captchaScriptUrl`, `captchaFieldName`, `captchaParams` (vendor extras, e.g. ALTCHA's `challenge` path), `captchaLoaderScript` (the URL already added to `scripts`; a theme that renders its own widget should not also render it). Messages: `bpCaptchaFailed`, `bpNotConfigured`, `bpCaptchaTitle`, `bpCaptchaInstruction`, `bpContinue`. The CAPTCHA step's page is `bp-captcha.ftl`; Keycloakify themes need a page for that id (phasetwo-ui has one, in keycloak-themes). Keycloakify templates that insert `kcContext.scripts` get the widget on the other pages with no changes.
 
 ## Server configuration
 
