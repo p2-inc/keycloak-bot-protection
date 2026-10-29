@@ -77,7 +77,7 @@ This protects the browser login of realm `myrealm` with Cloudflare Turnstile.
    ```sh
    curl -X PUT "https://auth.example.com/admin/realms/myrealm/bot-protection/config" \
      -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
-     -d '{"vendor": "turnstile", "config": {"site-key": "0x4AAA...", "secret": "${vault.turnstile-secret}", "hostnames": "auth.example.com"}}'
+     -d '{"vendor": "turnstile", "config": {"site-key": "0x4AAA...", "secret": "${vault.turnstile-secret}"}}'
    ```
 
 3. In the admin console, open **Authentication**, duplicate the **browser** flow, and in the copy replace **Username Password Form** with **Username Password Form with CAPTCHA**. Open its settings (gear icon) and set **Mode** to `monitor` for now.
@@ -120,7 +120,7 @@ Keys:
 | `project-id` | reCAPTCHA Enterprise | Google Cloud project id. |
 | `api-key` | reCAPTCHA Enterprise | Sensitive. Restrict the key to the reCAPTCHA Enterprise API. |
 | `hmac-key` | ALTCHA | Sensitive. Generated when a PUT leaves it out, so leaving it out rotates the key. |
-| `hostnames` | all | Comma-separated hostnames the vendor must report the token was solved on. Empty skips the check. |
+| `hostnames` | all | Comma-separated hostnames the vendor must report the token was solved on. When unset, the hostname of the request to Keycloak is expected. Vendor test keys report `example.com`, so add it while testing with them. |
 | `send-remote-ip` | all but ALTCHA | Whether to send the client's IP address to the vendor with each check, which improves the vendor's risk signal. On unless set to `false`. |
 
 **Use vault references for sensitive keys.** The values are stored as realm attributes (`_providerConfig.bot-protection.*`). This API masks them, but Keycloak's own realm API returns every realm attribute to anyone who can view the realm. Store sensitive values in Keycloak's [vault](https://www.keycloak.org/server/vault) and set the key to a reference such as `${vault.turnstile-secret}`; it is resolved only when a check runs.

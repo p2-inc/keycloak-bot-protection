@@ -70,10 +70,10 @@ To require the second factor for every user who has one enrolled, as in the magi
    ```sh
    curl -X PUT "https://auth.example.com/admin/realms/myrealm/bot-protection/config" \
      -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
-     -d '{"vendor": "turnstile", "config": {"site-key": "0x4AAA...", "secret": "${vault.turnstile-secret}", "hostnames": "auth.example.com"}}'
+     -d '{"vendor": "turnstile", "config": {"site-key": "0x4AAA...", "secret": "${vault.turnstile-secret}"}}'
    ```
 
-   Add your login hostnames to `hostnames` so tokens solved on other sites are rejected.
+   Tokens must have been solved on the hostname the request reaches Keycloak on. If users sign in under more than one hostname, list them all in `hostnames`.
 3. **Copy each flow** that uses a magic-link Turnstile step (browser, registration, reset credentials, or a custom flow), and in the copy replace each step as in the [step mapping](#step-mapping). Set **Mode** to `monitor` on the new steps while you migrate.
 4. **Switch the login theme** away from `cloudflare-turnstile` (to `keycloak.v2`, or to the theme you used before) at the same time as you bind the new flows. That theme renders its own Turnstile widget and token field, which would conflict with the widget this extension inserts. If you customized a copy of it, remove its Turnstile markup.
 5. **Bind the new flows** as the realm defaults (**Action → Bind flow**). If a client had a flow override pointing at an old flow, point it at the new one, or better, remove the override; see [Binding flows](../README.md#binding-flows).
