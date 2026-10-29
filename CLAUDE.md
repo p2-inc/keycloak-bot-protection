@@ -73,7 +73,7 @@ Sensitive values are masked by our API, but Keycloak's own realm API returns all
 
 ## Theme contract
 
-Every protected page gets the loader script automatically. Custom themes (Keycloakify, phasetwo-ui) can instead read these attributes: `captchaRequired`, `captchaVendor`, `captchaSiteKey`, `captchaAction`, `captchaScriptUrl`, `captchaFieldName`, `captchaParams` (vendor extras, e.g. ALTCHA's `challenge` path), `captchaLoaderScript` (the URL already added to `scripts`; a theme that renders its own widget should not also render it). Messages: `bpCaptchaFailed`, `bpNotConfigured`, `bpCaptchaTitle`, `bpCaptchaInstruction`, `bpContinue`. The CAPTCHA step's page is `bp-captcha.ftl`; Keycloakify themes need a page for that id.
+Every protected page gets the loader script automatically. Custom themes (Keycloakify, phasetwo-ui) can instead read these attributes: `captchaRequired`, `captchaVendor`, `captchaSiteKey`, `captchaAction`, `captchaScriptUrl`, `captchaFieldName`, `captchaParams` (vendor extras, e.g. ALTCHA's `challenge` path), `captchaLoaderScript` (the URL already added to `scripts`; a theme that renders its own widget should not also render it). Messages: `bpCaptchaFailed`, `bpNotConfigured`, `bpCaptchaTitle`, `bpCaptchaInstruction`, `bpContinue`. The CAPTCHA step's page is `bp-captcha.ftl`; Keycloakify themes need a page for that id (phasetwo-ui has one, in keycloak-themes). Keycloakify templates that insert `kcContext.scripts` get the widget on the other pages with no changes.
 
 ## Server configuration
 
