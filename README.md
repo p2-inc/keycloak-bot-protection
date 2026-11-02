@@ -43,7 +43,7 @@ Status: in development; not yet released.
 The design rules behind every step:
 
 - **CAPTCHA before credentials.** A failed CAPTCHA never reaches the user lookup or the password hash, and it does not count toward brute-force lockout.
-- **Configuration errors fail closed.** A protected step with no vendor configured, or with keys the vendor rejects, blocks the request in every mode, so a misconfiguration cannot silently turn protection off.
+- **Configuration errors fail closed.** A protected step with no vendor configured, or with keys the vendor rejects, blocks the request in every mode, so a misconfiguration cannot silently turn protection off. At startup the server logs a warning for each realm whose flows contain a CAPTCHA step but that has no vendor configured.
 - **Vendor outages flag by default.** If the vendor times out or is down, the attempt continues but is marked risky, so the bot-risk condition can step it up. This is configurable per step.
 
 ## Compatibility
@@ -123,7 +123,7 @@ Keys:
 | `hostnames` | all | Comma-separated hostnames the vendor must report the token was solved on. When unset, the hostname of the request to Keycloak is expected. Vendor test keys report `example.com`, so add it while testing with them. |
 | `send-remote-ip` | all but ALTCHA | Whether to send the client's IP address to the vendor with each check, which improves the vendor's risk signal. On unless set to `false`. |
 
-**Use vault references for sensitive keys.** The values are stored as realm attributes (`_providerConfig.bot-protection.*`). This API masks them, but Keycloak's own realm API returns every realm attribute to anyone who can view the realm. Store sensitive values in Keycloak's [vault](https://www.keycloak.org/server/vault) and set the key to a reference such as `${vault.turnstile-secret}`; it is resolved only when a check runs.
+**Use vault references for sensitive keys.** The values are stored as realm attributes (`_providerConfig.bot-protection.*`). This API masks them, but Keycloak's own realm API returns every realm attribute to anyone who can view the realm. Store sensitive values in Keycloak's [vault](https://www.keycloak.org/server/vault) and set the key to a reference such as `${vault.turnstile-secret}`; it is resolved only when a check runs. A reference that does not resolve counts as a missing key, so the protected steps fail closed.
 
 ## Flow steps
 
@@ -154,7 +154,7 @@ A page with only the CAPTCHA and a Continue button. Put it in front of any step 
 
 - **Reset credentials:** before **Choose User**, so the forgot-password form cannot be scripted.
 - **Magic link and email OTP:** before the step that sends the email.
-- **Device authorization grant:** in the browser flow the device verification page runs.
+- **Device authorization grant:** in the browser flow (the realm's, or the device client's override). The device verification page runs that flow after the user enters the code, so the code alone gets no further than the CAPTCHA.
 - **Any third-party login form** you want to protect.
 
 It does not need a user, so it can be the first step of a flow.

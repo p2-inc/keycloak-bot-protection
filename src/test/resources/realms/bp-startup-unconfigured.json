@@ -1,0 +1,24 @@
+{
+  "realm": "bp-startup-unconfigured",
+  "enabled": true,
+  "authenticationFlows": [
+    {
+      "alias": "bp-startup-browser",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {"authenticator": "ext-bp-captcha-step", "requirement": "REQUIRED", "priority": 10, "userSetupAllowed": false}
+      ]
+    },
+    {
+      "alias": "bp-startup-disabled",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {"authenticator": "ext-bp-username-form", "requirement": "DISABLED", "priority": 10, "userSetupAllowed": false}
+      ]
+    }
+  ]
+}

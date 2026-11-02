@@ -52,7 +52,9 @@ public class BotProtectionAdminResourceProviderFactory
   public void init(Config.Scope config) {}
 
   @Override
-  public void postInit(KeycloakSessionFactory factory) {}
+  public void postInit(KeycloakSessionFactory factory) {
+    MissingConfigCheck.register(factory);
+  }
 
   @Override
   public void close() {}

@@ -84,7 +84,7 @@ final class BrowserLogin {
             .map(e -> encode(e.getKey()) + "=" + encode(e.getValue()))
             .collect(Collectors.joining("&"));
     return send(
-        HttpRequest.newBuilder(URI.create(formAction(page.body())))
+        HttpRequest.newBuilder(page.uri().resolve(formAction(page.body())))
             .header("Content-Type", "application/x-www-form-urlencoded")
             .POST(HttpRequest.BodyPublishers.ofString(body)));
   }
