@@ -15,6 +15,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.keycloak.admin.client.Keycloak;
 import org.testcontainers.Testcontainers;
+import org.testcontainers.images.builder.Transferable;
 import org.testcontainers.utility.MountableFile;
 
 /**
@@ -34,6 +35,12 @@ public abstract class AbstractTestBase {
           "quay.io/phasetwo/keycloak-crdb:%s", System.getProperty("keycloak-version", "26.8.1"));
   public static final String REALM = "master";
   public static final String ADMIN_CLI = "admin-cli";
+
+  /** The server's file vault. Holds {@link #VAULT_SECRET} for the {@code bp-flow} test realm. */
+  public static final String VAULT_DIR = "/opt/keycloak/vault";
+
+  /** Value of {@code ${vault.turnstile-secret}} in the {@code bp-flow} realm. */
+  public static final String VAULT_SECRET = "secret-from-the-vault";
 
   public static Keycloak keycloak;
 
@@ -80,6 +87,12 @@ public abstract class AbstractTestBase {
             .withEnv(
                 "KC_SPI_CAPTCHA_VERIFIER_HCAPTCHA_SITEVERIFY_URL",
                 vendorUrl("/hcaptcha/siteverify"))
+            .withEnv("KC_VAULT", "file")
+            .withEnv("KC_VAULT_DIR", VAULT_DIR)
+            .withCopyToContainer(
+                Transferable.of(VAULT_SECRET), VAULT_DIR + "/bp-flow_turnstile-secret")
+            .withRealmImportFiles(
+                "/realms/bp-startup-unconfigured.json", "/realms/bp-startup-configured.json")
             .withEnabledMetrics()
             .withProviderClassesFrom("target/classes");
     // The extension runs inside the server, so coverage is collected there. Skipped when the agent

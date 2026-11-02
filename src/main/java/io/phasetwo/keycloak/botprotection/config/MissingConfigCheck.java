@@ -1,0 +1,87 @@
+package io.phasetwo.keycloak.botprotection.config;
+
+import io.phasetwo.keycloak.botprotection.auth.BotProtectionUsernameFormFactory;
+import io.phasetwo.keycloak.botprotection.auth.BotProtectionUsernamePasswordFormFactory;
+import io.phasetwo.keycloak.botprotection.auth.CaptchaRegistrationFormActionFactory;
+import io.phasetwo.keycloak.botprotection.auth.CaptchaStepAuthenticatorFactory;
+import java.util.List;
+import java.util.Set;
+import lombok.extern.jbosslog.JBossLog;
+import org.keycloak.models.AuthenticationFlowModel;
+import org.keycloak.models.KeycloakSession;
+import org.keycloak.models.KeycloakSessionFactory;
+import org.keycloak.models.RealmModel;
+import org.keycloak.models.utils.KeycloakModelUtils;
+import org.keycloak.models.utils.PostMigrationEvent;
+
+/**
+ * Warns at startup about realms whose flows contain a CAPTCHA step but that have no vendor
+ * configured. Those steps fail closed, so without the warning the first sign is a user who cannot
+ * log in.
+ */
+@JBossLog
+public final class MissingConfigCheck {
+
+  private MissingConfigCheck() {}
+
+  /** Provider ids of the steps that need the realm's vendor configuration. */
+  static final Set<String> CAPTCHA_STEPS =
+      Set.of(
+          BotProtectionUsernamePasswordFormFactory.PROVIDER_ID,
+          BotProtectionUsernameFormFactory.PROVIDER_ID,
+          CaptchaStepAuthenticatorFactory.PROVIDER_ID,
+          CaptchaRegistrationFormActionFactory.PROVIDER_ID);
+
+  /**
+   * Runs the check once the server has finished migrating and importing realms.
+   *
+   * @param factory the session factory
+   */
+  public static void register(KeycloakSessionFactory factory) {
+    factory.register(
+        event -> {
+          if (event instanceof PostMigrationEvent) {
+            try {
+              KeycloakModelUtils.runJobInTransaction(factory, MissingConfigCheck::run);
+            } catch (RuntimeException e) {
+              log.warn("Could not check realms for missing bot-protection configuration", e);
+            }
+          }
+        });
+  }
+
+  static void run(KeycloakSession session) {
+    session
+        .realms()
+        .getRealmsStream()
+        .filter(realm -> RealmVendorConfig.vendor(realm) == null)
+        .forEach(
+            realm -> {
+              List<String> flows = flowsWithCaptchaSteps(realm);
+              if (!flows.isEmpty()) {
+                log.warnf(
+                    "Realm %s has CAPTCHA steps in flows %s but no bot-protection vendor"
+                        + " configured; those steps fail closed until one is configured",
+                    realm.getName(), flows);
+              }
+            });
+  }
+
+  /** Aliases of the flows (including sub-flows) with an enabled CAPTCHA step, sorted. */
+  static List<String> flowsWithCaptchaSteps(RealmModel realm) {
+    return realm
+        .getAuthenticationFlowsStream()
+        .filter(
+            flow ->
+                realm
+                    .getAuthenticationExecutionsStream(flow.getId())
+                    .anyMatch(
+                        e ->
+                            e.getAuthenticator() != null
+                                && CAPTCHA_STEPS.contains(e.getAuthenticator())
+                                && !e.isDisabled()))
+        .map(AuthenticationFlowModel::getAlias)
+        .sorted()
+        .toList();
+  }
+}

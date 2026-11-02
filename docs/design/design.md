@@ -365,7 +365,7 @@ Integration tests (Testcontainers on `quay.io/phasetwo/keycloak-crdb`, matrix 26
 - A WireMock vendor endpoint covering pass, fail, low score, timeout, 5xx, and bad secret. Turnstile's real test keys are used in one smoke test.
 - **The tokenless suite:** for every protected path, a tokenless POST with the *correct* password must fail, and must not increment the brute-force counter.
 - Monitor mode allows and records `bp_would_block`.
-- Missing config fails closed in both modes (pending the open item below).
+- Missing config fails closed in both modes, and the startup warning names the realm.
 - Direct-grant gate: deny, client allowlist, CIDR, role, and a per-client flow override that the executor still catches.
 - Send throttle: no email sent and an identical response for existing and non-existing users.
 - Events carry the details.
@@ -404,7 +404,7 @@ This is higher than the brief's 18–22 days because v1 now ships all five vendo
 1. ~~Infinispan store cache strategy.~~ Resolved 2026-10-27: the store is built on Keycloak's `SingleUseObjectProvider` (see Store SPI).
 2. ~~Client-policy event timing for direct grant on 26.0 vs current.~~ Resolved 2026-10-27: the event is raised before the direct-grant flow on every supported version (see Direct-grant gate).
 3. ~~Monitor mode and missing config.~~ Decided 2026-10-26: configuration errors fail closed in monitor mode too. `PUT /config` validation plus a startup warning for each realm that has a protected flow but no vendor config make it hard to hit by accident.
-4. Device-grant coverage depends on the verification page running the browser flow, so confirm this on 26.0.
+4. ~~Device-grant coverage depends on the verification page running the browser flow, so confirm this on 26.0.~~ Resolved 2026-11-02: it does on every supported version; `DeviceGrantTest` runs on 26.0.8, 26.4.7 and 26.8.1.
 5. ~~`POST /config/test` in v1.~~ Decided 2026-10-26: deferred past v1; PUT-time validation covers most mistakes.
 
 ## Product decisions (2026-10-26)
