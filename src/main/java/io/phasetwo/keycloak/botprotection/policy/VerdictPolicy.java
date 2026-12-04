@@ -58,9 +58,10 @@ public class VerdictPolicy {
         throw new IllegalStateException("Unknown status " + result.getStatus());
     }
 
-    // Vendors that do not report an action or hostname return null; only compare what we got.
+    // Vendors that do not report an action or hostname return null; only compare what we got,
+    // except for vendors that bind an action into every token, where a missing one is a mismatch.
     if (config.getExpectedAction() != null
-        && result.getAction() != null
+        && (result.getAction() != null || result.isActionBound())
         && !config.getExpectedAction().equals(result.getAction())) {
       return block(Reason.ACTION_MISMATCH, result);
     }

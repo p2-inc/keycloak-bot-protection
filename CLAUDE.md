@@ -22,9 +22,9 @@ A single jar dropped into Keycloak's `providers/`. Providers register with `@Aut
 - `verifier/recaptcha/`: reCAPTCHA Enterprise score keys (provider id `recaptcha-enterprise`). Its request URL carries the API key; never log the URL or an exception message that could contain it.
 - `verifier/recaptcha/RecaptchaV3Verifier`: reCAPTCHA v3 through classic siteverify (provider id `recaptcha-v3`); score as given.
 - `verifier/hcaptcha/`: hCaptcha (provider id `hcaptcha`); sends `sitekey`; the Enterprise risk score is inverted (1 - risk) so higher means human.
-- `verifier/altcha/`: ALTCHA proof of work (provider id `altcha`), verified locally. `AltchaChallenges` implements the protocol (SHA-256, HMAC-signed challenge; the salt carries `expires` and `action`). `AltchaChallengeResource` serves `GET /realms/{realm}/bot-protection/altcha/challenge?action=` publicly, 404 unless the realm uses ALTCHA. Each solution is accepted once (store `putIfAbsent` until expiry). `complete()` generates the `hmac-key` on PUT when none is given.
+- `verifier/altcha/`: ALTCHA proof of work (provider id `altcha`), verified locally. `AltchaChallenges` implements the protocol: SHA-512 by default (`SHA-256` as a realm option); the salt carries `alg`, `expires`, `kid`, `action` and `max` and ends in `&` (so digits of the number cannot be read as a parameter); the signature is HMAC-SHA-512 over algorithm, salt, challenge and an `AltchaBinding`, under a key derived from the realm's HS512 key (`RealmHmacKeys`, through `KeyManager`; any enabled key verifies, so rotation keeps issued challenges valid). Verification rejects expiries beyond now + lifetime + 30 s skew, non-canonical or out-of-range numbers, and never throws. `AltchaSettings` holds algorithm, difficulty, lifetime and issuance limit (server defaults, realm overrides). `AltchaChallengeResource` serves `GET /realms/{realm}/bot-protection/altcha/challenge?action=` publicly: 404 unless the realm uses ALTCHA, 400 unless the action is known (`ExecutionConfig.knownActions`), 429 over the per-address limit. Each solution is accepted once (store `claimOnce`, fail closed, until expiry). Results carry `actionBound`, so `VerdictPolicy` treats a missing action as a mismatch. Other modules (native login) issue and verify through `AltchaVerifier.challenge/verify(..., AltchaBinding)`.
 - `config/RealmVendorConfig`: reads and writes the realm's vendor config (realm attributes `_providerConfig.bot-protection.*`) and resolves vault references for sensitive keys.
-- `config/MissingConfigCheck`: on `PostMigrationEvent` (after realm import), logs a warning for each realm with an enabled CAPTCHA step in any flow and no `vendor`. Registered from `BotProtectionAdminResourceProviderFactory.postInit`; never fails startup.
+- `config/MissingConfigCheck`: on `PostMigrationEvent` (after realm import), removes legacy attributes (`RealmVendorConfig.LEGACY_KEYS`: the old plain-text ALTCHA `hmac-key`) and logs a warning for each realm with an enabled CAPTCHA step in any flow and no `vendor`. Registered from `BotProtectionAdminResourceProviderFactory.postInit`; never fails startup.
 - `config/BotProtectionAdminResource`: the admin REST API below. `BotProtectionAdminResourceProviderFactory` mounts it through a dynamic proxy and `AdminAccess` calls the permission checks reflectively, because `AdminPermissionEvaluator` changed package in KC 26.3. Both are integration-tested on 26.0.8 and 26.8.1; keep it that way.
 - `auth/CaptchaGate`: the CAPTCHA check every protected step shares. `prepare(form)` adds the widget loader script (`LoginFormsProvider.addScript`), template attributes and the vendor's CSP frame origins (`SecurityHeadersOptions.allowFrameSrc`); `verify(...)` returns a `Verdict`; `record(...)` adds `bp_*` event details and the `bp.verdict` / `bp.score` auth notes; `notConfigured(...)` fails closed with a 503 page.
 - `auth/ExecutionConfig`: per-execution settings (`bp-mode`, `bp-action`, thresholds, max token age, vendor-error policy) shown in the flow editor.
@@ -41,9 +41,9 @@ A single jar dropped into Keycloak's `providers/`. Providers register with `@Aut
   - `DirectGrantRoleGateAuthenticator` (`ext-direct-grant-role-gate`): after Username Validation, before Password. Users without `bp-role` get the same response as a wrong password (401 before KC 26.6, 400 from 26.6, chosen from `Version.VERSION`) through `forceChallenge`, so no brute-force count. Unknown role: 503, both modes.
   - `Cidr`: IP-literal CIDR matching with no DNS.
 - `metrics/BotProtectionMetrics`: Micrometer meters on the global registry (Keycloak's Quarkus Prometheus registry, served on the management port's `/metrics` with `metrics-enabled=true`): `keycloak_bot_protection_verdicts_total`, `..._verify_seconds`, `..._direct_grant_denied_total`, `..._send_throttled_total`. Labels are bounded (realm, provider ids, enum names); never add a label with user input. `micrometer-core` is `provided`.
-- `store/`: the `bot-protection-store` SPI (`tryAcquire(key, limit, window)`, `putIfAbsent(key, ttl)`).
+- `store/`: the `bot-protection-store` SPI (`tryAcquire(key, limit, window)`, `putIfAbsent(key, ttl)` for throttles, `claimOnce(key, ttl)` for single-use keys, which fails closed).
   - `keycloak` (default): Keycloak's `SingleUseObjectProvider`, so it follows whatever backs that in the running server (Infinispan, remote Infinispan, or the database in 26.8+). Each rate-limit slot is a key; slots are checked with reads before writes so a saturated key costs reads only.
-  - `memory`: node-local, opt-in (`KC_SPI_BOT_PROTECTION_STORE_PROVIDER=memory`), bounded (`..._MEMORY_MAX_ENTRIES`, default 100000), fails open when full of live entries.
+  - `memory`: node-local, opt-in (`KC_SPI_BOT_PROTECTION_STORE_PROVIDER=memory`), bounded (`..._MEMORY_MAX_ENTRIES`, default 100000); when full of live entries throttles fail open and `claimOnce` fails closed. Single-node or development use only.
 - `policy/VerdictPolicy`: maps a `VerificationResult` plus `PolicyConfig` to a `Verdict` (PASS / FLAG / BLOCK with a `Reason`). Pure logic, unit-tested as a truth table.
 
 ## Realm configuration
@@ -57,7 +57,8 @@ Realm attributes `_providerConfig.bot-protection.<key>`, managed through the RES
 | `secret` | Turnstile, reCAPTCHA v3, hCaptcha; sensitive |
 | `project-id` | reCAPTCHA Enterprise |
 | `api-key` | reCAPTCHA Enterprise; sensitive |
-| `hmac-key` | ALTCHA; sensitive; generated when a PUT omits it (so omitting it rotates the key) |
+| `algorithm`, `max-number`, `expires-seconds`, `challenge-rate-limit` | ALTCHA overrides of the server options (`AltchaSettings` ranges) |
+| `hmac-key` | legacy, no longer used: a PUT with it answers 400; removed at startup and on PUT/DELETE |
 | `hostnames` | comma-separated allowed hostnames |
 | `send-remote-ip` | `true` or `false` |
 
@@ -70,7 +71,7 @@ Sensitive values are masked by our API, but Keycloak's own realm API returns all
 | GET | `/admin/realms/{realm}/bot-protection/config` | view-realm | `{vendor, config}`; sensitive values masked as `**secret**`, vault references shown as stored |
 | PUT | `/admin/realms/{realm}/bot-protection/config` | manage-realm | replace; omitted keys removed; a masked value keeps the stored one; validated by the vendor's verifier; 400 with `{errors: [...]}`; admin event |
 | DELETE | `/admin/realms/{realm}/bot-protection/config` | manage-realm | remove; protected flows then fail closed; admin event |
-| GET | `/realms/{realm}/bot-protection/altcha/challenge?action=` | public | a new ALTCHA challenge; 404 unless the realm's vendor is `altcha`; `Cache-Control: no-store` |
+| GET | `/realms/{realm}/bot-protection/altcha/challenge?action=` | public | a new ALTCHA challenge; 404 unless the realm's vendor is `altcha`; 400 for an unknown action; 429 + `Retry-After` over the limit; `Cache-Control: no-store` |
 
 ## Theme contract
 
@@ -88,8 +89,10 @@ Every protected page gets the loader script automatically. Custom themes (Keyclo
 | `KC_SPI_CAPTCHA_VERIFIER_RECAPTCHA_V3_TIMEOUT_MS` | 3000 |
 | `KC_SPI_CAPTCHA_VERIFIER_HCAPTCHA_SITEVERIFY_URL` | `https://api.hcaptcha.com/siteverify` (override for tests) |
 | `KC_SPI_CAPTCHA_VERIFIER_HCAPTCHA_TIMEOUT_MS` | 3000 |
-| `KC_SPI_CAPTCHA_VERIFIER_ALTCHA_MAX_NUMBER` | 100000 (difficulty; minimum 1000) |
-| `KC_SPI_CAPTCHA_VERIFIER_ALTCHA_EXPIRES_SECONDS` | 600 (challenge lifetime; minimum 30) |
+| `KC_SPI_CAPTCHA_VERIFIER_ALTCHA_ALGORITHM` | `SHA-512` (or `SHA-256`) |
+| `KC_SPI_CAPTCHA_VERIFIER_ALTCHA_MAX_NUMBER` | 100000 (difficulty; 1000 to 10000000) |
+| `KC_SPI_CAPTCHA_VERIFIER_ALTCHA_EXPIRES_SECONDS` | 600 (challenge lifetime; 30 to 3600) |
+| `KC_SPI_CAPTCHA_VERIFIER_ALTCHA_CHALLENGE_RATE_LIMIT` | 60 (challenges per address per minute per realm; 0 off) |
 | `KC_SPI_BOT_PROTECTION_STORE_PROVIDER` | `keycloak`; or `memory` |
 | `KC_SPI_BOT_PROTECTION_STORE_MEMORY_MAX_ENTRIES` | 100000 |
 

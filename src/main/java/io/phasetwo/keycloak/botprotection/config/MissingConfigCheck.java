@@ -15,7 +15,8 @@ import org.keycloak.models.utils.KeycloakModelUtils;
 import org.keycloak.models.utils.PostMigrationEvent;
 
 /**
- * Warns at startup about realms whose flows contain a CAPTCHA step but that have no vendor
+ * Removes legacy configuration attributes ({@link RealmVendorConfig#LEGACY_KEYS}) at startup, and
+ * warns about realms whose flows contain a CAPTCHA step but that have no vendor
  * configured. Those steps fail closed, so without the warning the first sign is a user who cannot
  * log in.
  */
@@ -51,6 +52,16 @@ public final class MissingConfigCheck {
   }
 
   static void run(KeycloakSession session) {
+    session
+        .realms()
+        .getRealmsStream()
+        .filter(RealmVendorConfig::removeLegacy)
+        .forEach(
+            realm ->
+                log.infof(
+                    "Removed the unused ALTCHA hmac-key attribute from realm %s; ALTCHA signs"
+                        + " with the realm's HS512 key",
+                    realm.getName()));
     session
         .realms()
         .getRealmsStream()

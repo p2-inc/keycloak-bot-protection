@@ -1,7 +1,7 @@
 {
   "realm": "bp-startup-configured",
   "enabled": true,
-  "attributes": {"_providerConfig.bot-protection.vendor": "turnstile"},
+  "attributes": {"_providerConfig.bot-protection.vendor": "turnstile", "_providerConfig.bot-protection.hmac-key": "legacy-plaintext-key-for-the-cleanup-test"},
   "authenticationFlows": [
     {
       "alias": "bp-startup-browser",

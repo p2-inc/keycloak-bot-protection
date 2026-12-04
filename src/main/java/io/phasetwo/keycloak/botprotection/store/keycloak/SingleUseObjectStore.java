@@ -37,6 +37,11 @@ public class SingleUseObjectStore implements BotProtectionStoreProvider {
     return singleUse.putIfAbsent(PREFIX + key, seconds(ttl));
   }
 
+  @Override
+  public boolean claimOnce(String key, Duration ttl) {
+    return singleUse.putIfAbsent(PREFIX + key, seconds(ttl));
+  }
+
   private static long seconds(Duration duration) {
     return Math.max(1, (duration.toMillis() + 999) / 1000);
   }

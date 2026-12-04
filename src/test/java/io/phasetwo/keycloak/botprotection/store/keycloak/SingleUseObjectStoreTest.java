@@ -73,6 +73,12 @@ class SingleUseObjectStoreTest {
   }
 
   @Test
+  void claimOnceIsSingleUse() {
+    assertTrue(store.claimOnce("r:altcha:SHA-512:c", Duration.ofSeconds(60)));
+    assertFalse(store.claimOnce("r:altcha:SHA-512:c", Duration.ofSeconds(60)));
+  }
+
+  @Test
   void putIfAbsentIsPrefixedAndRoundsUpToWholeSeconds() {
     assertTrue(store.putIfAbsent("r:user", Duration.ofMillis(1500)));
     assertFalse(store.putIfAbsent("r:user", Duration.ofSeconds(60)));

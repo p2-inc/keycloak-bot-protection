@@ -8,9 +8,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.extern.jbosslog.JBossLog;
 
 /**
- * Node-local store. Counts per Keycloak node, so with N nodes a limit is effectively up to N times
- * higher; in exchange it puts no load on any shared store. Bounded: when full of live entries it
- * lets requests through (a throttle that fails open) and logs a warning.
+ * Node-local store, for single-node and development setups. Counts per Keycloak node, so with N
+ * nodes a limit is effectively up to N times higher and a single-use key (an ALTCHA solution) can
+ * be used once per node; in exchange it puts no load on any shared store. Bounded: when full of
+ * live entries, throttles let requests through ({@link #tryAcquire}, {@link #putIfAbsent}) while
+ * single-use keys are refused ({@link #claimOnce}), and a warning is logged.
  */
 @JBossLog
 public class MemoryStore implements BotProtectionStoreProvider {
@@ -35,15 +37,26 @@ public class MemoryStore implements BotProtectionStoreProvider {
 
   @Override
   public boolean putIfAbsent(String key, Duration ttl) {
+    return put(key, ttl, true);
+  }
+
+  @Override
+  public boolean claimOnce(String key, Duration ttl) {
+    return put(key, ttl, false);
+  }
+
+  private boolean put(String key, Duration ttl, boolean whenFull) {
     long now = clock.millis();
     if (expiries.size() >= maxEntries && !expiries.containsKey(key)) {
       expiries.values().removeIf(expiry -> expiry <= now);
       if (expiries.size() >= maxEntries) {
         if (warnedFull.compareAndSet(false, true)) {
           log.warnf(
-              "Bot-protection memory store is full (%d entries); allowing requests", maxEntries);
+              "Bot-protection memory store is full (%d entries); throttles allow requests and"
+                  + " single-use keys are refused",
+              maxEntries);
         }
-        return true;
+        return whenFull;
       }
     }
     AtomicBoolean set = new AtomicBoolean();

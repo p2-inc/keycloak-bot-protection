@@ -28,10 +28,25 @@ public final class RealmVendorConfig {
   /** Keys accepted besides {@code vendor}. Anything else is rejected on write. */
   public static final List<String> KEYS =
       List.of(
-          "site-key", "secret", "project-id", "api-key", "hmac-key", "hostnames", "send-remote-ip");
+          "site-key",
+          "secret",
+          "project-id",
+          "api-key",
+          "hostnames",
+          "send-remote-ip",
+          "algorithm",
+          "max-number",
+          "expires-seconds",
+          "challenge-rate-limit");
 
   /** Keys masked on read and resolved through the vault on use. */
-  public static final Set<String> SENSITIVE = Set.of("secret", "api-key", "hmac-key");
+  public static final Set<String> SENSITIVE = Set.of("secret", "api-key");
+
+  /**
+   * Keys no longer used, removed on every write and at startup. {@code hmac-key} held ALTCHA's
+   * signing key in plain text; ALTCHA now signs with the realm's HS512 key.
+   */
+  public static final List<String> LEGACY_KEYS = List.of("hmac-key");
 
   public static final String SECRET_MASK = "**secret**";
 
@@ -102,6 +117,24 @@ public final class RealmVendorConfig {
       if (v == null || v.isBlank()) realm.removeAttribute(attribute(key));
       else realm.setAttribute(attribute(key), v.trim());
     }
+    removeLegacy(realm);
+  }
+
+  /**
+   * Removes attributes of {@link #LEGACY_KEYS}.
+   *
+   * @param realm the realm
+   * @return true when any was present
+   */
+  public static boolean removeLegacy(RealmModel realm) {
+    boolean removed = false;
+    for (String key : LEGACY_KEYS) {
+      if (realm.getAttribute(attribute(key)) != null) {
+        realm.removeAttribute(attribute(key));
+        removed = true;
+      }
+    }
+    return removed;
   }
 
   /**
@@ -112,6 +145,7 @@ public final class RealmVendorConfig {
   public static void clear(RealmModel realm) {
     realm.removeAttribute(CONFIG_VENDOR);
     KEYS.forEach(key -> realm.removeAttribute(attribute(key)));
+    removeLegacy(realm);
   }
 
   /**

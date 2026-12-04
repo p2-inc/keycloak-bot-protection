@@ -37,7 +37,7 @@ public interface CaptchaVerifierProvider extends Provider {
 
   /**
    * Fills in values the vendor can generate itself, before the configuration is validated and
-   * saved. ALTCHA generates its HMAC key here when none is given.
+   * saved. No built-in vendor needs it.
    *
    * @param config the proposed vendor configuration
    * @return the configuration to validate and save
