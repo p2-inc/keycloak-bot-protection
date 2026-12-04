@@ -25,4 +25,15 @@ public interface BotProtectionStoreProvider extends Provider {
    * @return true if the key was set, false if it was already held
    */
   boolean putIfAbsent(String key, Duration ttl);
+
+  /**
+   * Records a single-use key, such as a solved challenge, failing closed: unlike {@link
+   * #putIfAbsent}, which a throttle may let through when the store cannot record the key, this
+   * returns false whenever the use was not recorded.
+   *
+   * @param key the key
+   * @param ttl how long the key is held
+   * @return true only if this call recorded the key
+   */
+  boolean claimOnce(String key, Duration ttl);
 }

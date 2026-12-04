@@ -78,4 +78,17 @@ class MemoryStoreTest {
     assertTrue(store.putIfAbsent("c", Duration.ofSeconds(60)), "not tracked while full");
     assertFalse(store.putIfAbsent("a", Duration.ofSeconds(60)), "existing keys still hold");
   }
+
+  @Test
+  void claimOnceFailsClosedWhenFull() {
+    MemoryStore store = new MemoryStore(2, clock);
+    assertTrue(store.claimOnce("a", Duration.ofSeconds(60)));
+    assertFalse(store.claimOnce("a", Duration.ofSeconds(60)), "single use");
+    store.putIfAbsent("b", Duration.ofSeconds(60));
+    assertFalse(store.claimOnce("c", Duration.ofSeconds(60)), "refused while full");
+    assertFalse(store.claimOnce("c", Duration.ofSeconds(60)));
+    assertTrue(store.tryAcquire("ip", 1, Duration.ofSeconds(60)), "throttles still fail open");
+    clock.now = clock.now.plusSeconds(61);
+    assertTrue(store.claimOnce("c", Duration.ofSeconds(60)), "room again once entries expire");
+  }
 }
