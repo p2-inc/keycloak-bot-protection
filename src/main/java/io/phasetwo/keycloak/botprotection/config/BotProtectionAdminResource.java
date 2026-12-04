@@ -82,6 +82,12 @@ public class BotProtectionAdminResource {
     }
 
     Map<String, String> incoming = body.getConfig() == null ? Map.of() : body.getConfig();
+    if (incoming.keySet().stream().anyMatch(RealmVendorConfig.LEGACY_KEYS::contains)) {
+      throw badRequest(
+          List.of(
+              "hmac-key is no longer used: ALTCHA signs challenges with the realm's HS512 key"
+                  + " (Realm settings, Keys); remove it from the request"));
+    }
     List<String> unknown = new ArrayList<>();
     incoming.keySet().stream().filter(k -> !KEYS.contains(k)).forEach(k -> unknown.add(k));
     if (!unknown.isEmpty()) throw badRequest(List.of("Unknown keys: " + unknown));

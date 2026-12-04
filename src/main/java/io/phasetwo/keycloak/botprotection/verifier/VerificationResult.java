@@ -16,6 +16,12 @@ public class VerificationResult {
 
   String action;
 
+  /**
+   * True when the vendor binds an action into every token, so a result without one is a mismatch
+   * rather than a vendor that does not report actions.
+   */
+  boolean actionBound;
+
   String hostname;
 
   Instant challengeTimestamp;

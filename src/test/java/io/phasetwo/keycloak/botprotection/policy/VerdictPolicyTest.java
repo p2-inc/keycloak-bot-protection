@@ -75,6 +75,17 @@ class VerdictPolicyTest {
   }
 
   @Test
+  void missingActionFromAnActionBindingVendorBlocks() {
+    PolicyConfig config = PolicyConfig.builder().expectedAction("login").build();
+    Verdict v = policy.decide(valid().actionBound(true).build(), config);
+    assertEquals(Decision.BLOCK, v.decision());
+    assertEquals(Reason.ACTION_MISMATCH, v.reason());
+    assertEquals(
+        Decision.PASS,
+        policy.decide(valid().actionBound(true).action("login").build(), config).decision());
+  }
+
+  @Test
   void hostnameMismatchBlocks() {
     PolicyConfig config = PolicyConfig.builder().expectedHostnames(Set.of("login.test")).build();
     Verdict v = policy.decide(valid().hostname("evil.test").build(), config);

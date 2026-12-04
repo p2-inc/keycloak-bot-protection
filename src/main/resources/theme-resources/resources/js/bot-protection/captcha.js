@@ -113,7 +113,7 @@
     loadScript("https://js.hcaptcha.com/1/api.js?render=explicit&onload=bpHcaptchaLoaded");
   }
 
-  // ALTCHA proof of work: fetch a signed challenge, find the number whose SHA-256 with the salt
+  // ALTCHA proof of work: fetch a signed challenge, find the number whose hash with the salt
   // matches, and post the solution. Starts on page load so it is usually done before submit.
   function altcha(form) {
     var hidden = hiddenField(form);
@@ -145,10 +145,13 @@
         credentials: "same-origin",
         cache: "no-store"
       });
+      if (!res.ok) throw new Error("challenge request failed: " + res.status);
       var c = await res.json();
+      // The server picks the algorithm (SHA-512 by default, or SHA-256); Web Crypto has both.
+      if (c.algorithm !== "SHA-512" && c.algorithm !== "SHA-256") throw new Error("unsupported algorithm");
       var encoder = new TextEncoder();
       for (var n = 0; n <= c.maxnumber; n++) {
-        var digest = hex(await window.crypto.subtle.digest("SHA-256", encoder.encode(c.salt + n)));
+        var digest = hex(await window.crypto.subtle.digest(c.algorithm, encoder.encode(c.salt + n)));
         if (digest === c.challenge) {
           solvedUntil = expiresOf(c.salt);
           return btoa(JSON.stringify({

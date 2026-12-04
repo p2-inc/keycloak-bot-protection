@@ -4,12 +4,14 @@ import io.phasetwo.keycloak.botprotection.policy.Mode;
 import io.phasetwo.keycloak.botprotection.policy.PolicyConfig;
 import io.phasetwo.keycloak.botprotection.policy.VendorErrorPolicy;
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import lombok.extern.jbosslog.JBossLog;
 import org.keycloak.models.AuthenticatorConfigModel;
+import org.keycloak.models.RealmModel;
 import org.keycloak.provider.ProviderConfigProperty;
 
 /** Per-execution settings shared by every CAPTCHA step. Absent or unparseable values default. */
@@ -38,6 +40,27 @@ public final class ExecutionConfig {
   public String action(String defaultAction) {
     String v = values.get(ACTION);
     return v == null || v.isBlank() ? defaultAction : v.trim();
+  }
+
+  /**
+   * Returns the actions the realm's CAPTCHA steps expect: each step's default ({@code login},
+   * {@code username}, {@code verify}, {@code register}) and every configured {@code bp-action}.
+   *
+   * @param realm the realm
+   * @return the known actions
+   */
+  public static Set<String> knownActions(RealmModel realm) {
+    Set<String> actions = new HashSet<>();
+    actions.add(BotProtectionUsernamePasswordForm.DEFAULT_ACTION);
+    actions.add(BotProtectionUsernameForm.DEFAULT_ACTION);
+    actions.add(CaptchaStepAuthenticator.DEFAULT_ACTION);
+    actions.add(CaptchaRegistrationFormAction.DEFAULT_ACTION);
+    realm
+        .getAuthenticatorConfigsStream()
+        .map(c -> c.getConfig() == null ? null : c.getConfig().get(ACTION))
+        .filter(v -> v != null && !v.isBlank())
+        .forEach(v -> actions.add(v.trim()));
+    return actions;
   }
 
   /**
