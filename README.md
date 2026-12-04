@@ -96,7 +96,7 @@ One vendor per realm.
 | Google reCAPTCHA v3 | `recaptcha-v3` | `site-key`, `secret` | 0.0 to 1.0 | Classic siteverify API. |
 | Google reCAPTCHA Enterprise | `recaptcha-enterprise` | `site-key`, `project-id`, `api-key` | 0.0 to 1.0 | Score-based keys through the Assessments API. |
 | hCaptcha | `hcaptcha` | `site-key`, `secret` | Enterprise only | The Enterprise risk score is inverted (1 - risk) so that higher always means more human. |
-| ALTCHA | `altcha` | `hmac-key` (generated if omitted) | none | Proof of work, verified inside Keycloak. No third party sees your users. Needs HTTPS (see [ALTCHA and HTTPS](#altcha-and-https)). |
+| ALTCHA | `altcha` | none required; see [ALTCHA](#altcha) | none | Proof of work, verified inside Keycloak. No third party sees your users. Needs HTTPS (see [ALTCHA and HTTPS](#altcha-and-https)). |
 
 For vendors that return a score, scores below **Flag below score** (default 0.5) flag the attempt, and scores below **Block below score** (default 0.0, which never blocks) block it. Start without score blocking, look at the score distribution in events and metrics, then raise the block threshold if you need to.
 
@@ -109,7 +109,7 @@ The realm's vendor and keys are managed through a REST API, not through the flow
 | GET | `/admin/realms/{realm}/bot-protection/config` | `view-realm` | Returns `{vendor, config}`. Sensitive values are masked as `**secret**`; vault references are shown as stored. |
 | PUT | `/admin/realms/{realm}/bot-protection/config` | `manage-realm` | Replaces the configuration. Keys left out are removed; a masked value keeps the stored one. The vendor's rules validate the request, and a rejected request answers 400 with `{"errors": [...]}`. Writes an admin event. |
 | DELETE | `/admin/realms/{realm}/bot-protection/config` | `manage-realm` | Removes the configuration. Protected steps then fail closed. Writes an admin event. |
-| GET | `/realms/{realm}/bot-protection/altcha/challenge?action=` | public | A new ALTCHA challenge. 404 unless the realm's vendor is `altcha`. |
+| GET | `/realms/{realm}/bot-protection/altcha/challenge?action=` | public | A new ALTCHA challenge. 404 unless the realm's vendor is `altcha`; 400 unless `action` is one the realm's CAPTCHA steps expect; 429 with `Retry-After` over the realm's issuance limit. |
 
 Keys:
 
@@ -119,7 +119,10 @@ Keys:
 | `secret` | Turnstile, reCAPTCHA v3, hCaptcha | Sensitive. |
 | `project-id` | reCAPTCHA Enterprise | Google Cloud project id. |
 | `api-key` | reCAPTCHA Enterprise | Sensitive. Restrict the key to the reCAPTCHA Enterprise API. |
-| `hmac-key` | ALTCHA | Sensitive. Generated when a PUT leaves it out, so leaving it out rotates the key. |
+| `algorithm` | ALTCHA | `SHA-512` (default) or `SHA-256`. See [ALTCHA](#altcha). |
+| `max-number` | ALTCHA | Difficulty, 1000 to 10000000. Defaults to the server option. |
+| `expires-seconds` | ALTCHA | Challenge lifetime, 30 to 3600. Defaults to the server option. |
+| `challenge-rate-limit` | ALTCHA | Challenges one client address may fetch per minute, 0 to 600; 0 turns the limit off. Defaults to the server option. |
 | `hostnames` | all | Comma-separated hostnames the vendor must report the token was solved on. When unset, the hostname of the request to Keycloak is expected. Vendor test keys report `example.com`, so add it while testing with them. |
 | `send-remote-ip` | all but ALTCHA | Whether to send the client's IP address to the vendor with each check, which improves the vendor's risk signal. On unless set to `false`. |
 
@@ -132,7 +135,7 @@ Each step has its own settings in the flow editor (the gear icon). The CAPTCHA s
 | Setting | Key | Default | Meaning |
 |---|---|---|---|
 | Mode | `bp-mode` | `enforce` | `enforce` blocks failed checks. `monitor` lets them through as flagged and records `bp_would_block=true`. Missing or rejected vendor keys block in both modes. |
-| Action | `bp-action` | per step | The action name the token must carry (Turnstile, reCAPTCHA). Defaults: `login`, `username`, `verify`, `register`. |
+| Action | `bp-action` | per step | The action name the token must carry (Turnstile, reCAPTCHA, ALTCHA). Defaults: `login`, `username`, `verify`, `register`. |
 | Flag below score | `bp-flag-threshold` | 0.5 | Scores below this flag the attempt. |
 | Block below score | `bp-block-threshold` | 0.0 | Scores below this block it. 0.0 never blocks on score. |
 | Max token age (seconds) | `bp-max-token-age-seconds` | 300 | Tokens solved longer ago are rejected. |
@@ -289,6 +292,18 @@ A theme that renders its own widget (Keycloakify, a React login theme) can read 
 
 Messages: `bpCaptchaFailed`, `bpNotConfigured`, `bpCaptchaTitle`, `bpCaptchaInstruction`, `bpContinue`. A Keycloakify theme also needs a page for `bp-captcha.ftl`.
 
+### ALTCHA
+
+ALTCHA is a proof of work that Keycloak issues and verifies itself. Each challenge is bound to the protected step's action, expires after the realm's lifetime, is accepted once, and is signed with HMAC-SHA-512 under a key derived from the realm's HS512 key (**Realm settings → Keys**, the `hmac-generated-hs512` provider every realm has). There is no ALTCHA key to configure or protect.
+
+- **Algorithm.** The proof of work uses SHA-512 by default, because CNSA 2.0 lists SHA-384 and SHA-512 for hashing. Set `algorithm` to `SHA-256` only for a client that cannot do SHA-512. The realm accepts only its configured algorithm, and the algorithm is part of the signed challenge, so a client cannot switch to a weaker one. The bundled widget script uses Web Crypto, which supports both; the ALTCHA protocol and its official widget support SHA-1, SHA-256 and SHA-512, and this extension accepts only the last two.
+- **Difficulty.** `max-number` sets how many hashes a solver may need (half that on average). Native code solves the default 100000 in milliseconds, so raise it if you mostly face non-browser clients, and check that your slowest supported browsers still solve it quickly.
+- **Rotating the key.** Add a new HS512 key provider with a higher priority. Keep the old one enabled (passive) for at least the challenge lifetime so that challenges already issued still verify; then disable or delete it. Each challenge names the key it was signed with.
+- **Issuance limit.** Each client address may fetch `challenge-rate-limit` challenges per minute per realm (default 60); more answer 429. The limit uses the bot-protection store, one slot per challenge.
+- **Replay.** Each solution is recorded until its challenge expires, in the bot-protection store. Use the default `keycloak` store in a cluster: the `memory` store is per node, so a solution could be used once per node, and it refuses solutions when full rather than accepting them twice.
+- **From other extensions.** `AltchaVerifier.challenge(config, action, binding)` and `verify(config, request, binding)` issue and verify challenges without the HTTP endpoint, bound to a caller's context such as a native login transaction (`AltchaBinding.of(...)`). A solution verifies only with the binding it was issued for. See the class Javadoc.
+- **Upgrading from a version with `hmac-key`.** The `hmac-key` setting is no longer used. A PUT that includes it answers 400, and the stored attribute is removed at startup and on the next PUT or DELETE. Challenges issued before the upgrade fail once and the page solves a new one.
+
 ### ALTCHA and HTTPS
 
 ALTCHA solves its proof of work in the browser with Web Crypto, which browsers provide only in secure contexts: HTTPS, or `localhost`. Over plain HTTP on any other host the challenge cannot be solved, the script logs a console warning, and the submission is blocked as missing a token. Production sites use HTTPS already; this mostly affects test setups.
@@ -344,9 +359,11 @@ Set through Keycloak's SPI options (environment variables shown).
 | Variable | Default | Meaning |
 |---|---|---|
 | `KC_SPI_CAPTCHA_VERIFIER_<VENDOR>_TIMEOUT_MS` | 3000 | Per-request timeout for the vendor's API, where `<VENDOR>` is `TURNSTILE`, `RECAPTCHA_V3`, `RECAPTCHA_ENTERPRISE` or `HCAPTCHA`. |
-| `KC_SPI_CAPTCHA_VERIFIER_ALTCHA_MAX_NUMBER` | 100000 | ALTCHA difficulty (minimum 1000). |
-| `KC_SPI_CAPTCHA_VERIFIER_ALTCHA_EXPIRES_SECONDS` | 600 | ALTCHA challenge lifetime (minimum 30). |
-| `KC_SPI_BOT_PROTECTION_STORE_PROVIDER` | `keycloak` | Counter store. `memory` is node-local and suits single-node setups only. |
+| `KC_SPI_CAPTCHA_VERIFIER_ALTCHA_ALGORITHM` | `SHA-512` | ALTCHA proof-of-work hash: `SHA-512` or `SHA-256`. Realms can override it (`algorithm`). |
+| `KC_SPI_CAPTCHA_VERIFIER_ALTCHA_MAX_NUMBER` | 100000 | ALTCHA difficulty (1000 to 10000000). Realms can override it (`max-number`). |
+| `KC_SPI_CAPTCHA_VERIFIER_ALTCHA_EXPIRES_SECONDS` | 600 | ALTCHA challenge lifetime (30 to 3600). Realms can override it (`expires-seconds`). |
+| `KC_SPI_CAPTCHA_VERIFIER_ALTCHA_CHALLENGE_RATE_LIMIT` | 60 | ALTCHA challenges per client address per minute per realm (0 to 600; 0 turns it off). Realms can override it (`challenge-rate-limit`). |
+| `KC_SPI_BOT_PROTECTION_STORE_PROVIDER` | `keycloak` | Counter and replay store. `keycloak` is cluster-wide. `memory` is node-local and suits single-node or development setups only; when full it lets throttled requests through but refuses ALTCHA solutions. |
 | `KC_SPI_BOT_PROTECTION_STORE_MEMORY_MAX_ENTRIES` | 100000 | Size cap for the `memory` store. |
 
 The vendor endpoint URLs can be overridden for testing (`..._TURNSTILE_SITEVERIFY_URL`, `..._RECAPTCHA_V3_SITEVERIFY_URL`, `..._RECAPTCHA_ENTERPRISE_BASE_URL`, `..._HCAPTCHA_SITEVERIFY_URL`).
