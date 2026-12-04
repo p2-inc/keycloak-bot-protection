@@ -1,12 +1,25 @@
 # keycloak-bot-protection: design
 
-Status: draft v1, 2026-10-26. Refines `brief.md` using the decisions recorded there. Where this document and the brief's "Proposed shape" disagree, this document wins. Out of scope for v1: network and geo signals (`geo-signals-recommendation.md`) and direct-grant caller attestation (`direct-grant-future-options.md`).
+How the extension is built and why. User-facing settings, the REST API, events and metrics are documented in the [README](../../README.md); this document covers the architecture and the reasoning behind it. Network and geo signals, and stronger caller proof for the password grant (see [`direct-grant-future-options.md`](direct-grant-future-options.md)), are out of scope.
+
+## Threat model
+
+Credential stuffing tries one leaked password per account, usually from rotating residential IPs with only a handful of attempts per IP. The design follows from how those attacks behave:
+
+- Scripts use raw HTTP against `/protocol/openid-connect/auth` and `/login-actions/authenticate` and never fetch the page's scripts, so no CAPTCHA token is ever produced. A CAPTCHA that only logs a failure, or that is checked after the password, stops nothing.
+- Checking the password before the CAPTCHA means every bot request pays for a full password hash, which is what drives CPU load during a campaign. The CAPTCHA is verified first.
+- Attackers move to whichever client or path is still open: an application client with the password grant enabled, then `admin-cli`, then `account-console` or `security-admin-console`. Protection bound through a per-client flow override leaves every other client on the realm default flow, so protection binds to the realm default.
+- The password grant renders no page, so no CAPTCHA can cover it, and `client_id` travels in the POST body, so edge or WAF rules cannot cleanly target one client on `/token`. The control has to live in Keycloak.
+- Teams often cannot turn the password grant off at once because a backend depends on it, so an interim gate (a role, a client allowlist, or source CIDRs) is needed.
+- Per-user lockout and per-IP rate limits both miss low-and-slow stuffing, and successful stuffed logins are visible only in the event store, so every decision emits events.
+- A failed CAPTCHA must not count toward brute-force lockout, or an attacker can lock real users out.
+- A required CAPTCHA step that silently turns into a plain password form when its keys are missing is a fail-open trap.
 
 ## Goals and non-goals
 
 Goals:
 
-- Every login path in the brief's table has either a CAPTCHA verified **before** any password hash or user lookup, or a gate or throttle where no page is rendered.
+- Every login path in [Path coverage](#path-coverage) has either a CAPTCHA verified **before** any password hash or user lookup, or a gate or throttle where no page is rendered.
 - Configuration errors fail closed. Vendor outages degrade to FLAG by default, and that is configurable.
 - A monitor mode lets a realm roll out with verdicts recorded but nothing blocked.
 - A failed CAPTCHA never counts toward brute-force lockout.
@@ -14,12 +27,12 @@ Goals:
 - Runs on Keycloak 26.0 through current 26.x without per-version builds.
 - No hard dependency on Infinispan.
 
-Non-goals for v1:
+Non-goals:
 
 - Geo, ASN, or IP-reputation signals.
 - Mobile app attestation.
 - Per-user login history.
-- Edge or WAF rules (we document them; we do not ship them).
+- Edge or WAF rules (documented, not shipped).
 - Admin console UI beyond the stock flow editor and a REST config endpoint.
 
 ## Module and package layout
@@ -30,28 +43,28 @@ One jar, Java 21, parent `io.phasetwo:oss-parent`, Keycloak dependencies `provid
 io.phasetwo.keycloak.botprotection
   BotProtection                 constants: config keys, provider ids, event detail names
   verifier/                     CaptchaVerifierSpi, CaptchaVerifierProvider(Factory), data classes
+  verifier/http/                POST helper with per-request timeouts
+  verifier/siteverify/          shared base for siteverify-style vendors
   verifier/turnstile/           Cloudflare Turnstile
   verifier/recaptcha/           reCAPTCHA v3 siteverify, reCAPTCHA Enterprise
   verifier/hcaptcha/            hCaptcha (free and Enterprise score)
   verifier/altcha/              ALTCHA self-hosted proof of work (challenge + verify)
-  policy/                       VerdictPolicy: maps a VerificationResult + execution config to an Outcome
-  store/                        BotProtectionStoreSpi: counters and single-use keys
-  store/infinispan/  store/memory/  store/jpa/
-  auth/                         authenticators, form action, conditional authenticator
+  policy/                       VerdictPolicy: maps a VerificationResult + execution config to a Verdict
+  store/                        BotProtectionStoreSpi: rate-limit slots and single-use keys
+  store/keycloak/  store/memory/
+  auth/                         authenticators, form action, conditional authenticator, send throttle
   auth/directgrant/             direct-grant gate (client policy executor + authenticator)
-  auth/throttle/                email-send throttle
-  config/                       realm config model, admin REST resource
-  events/                       event detail helpers, metrics
-  theme/                        CSP augmentation, template attribute contract
+  config/                       realm config model, admin REST resource, startup check
+  metrics/                      Micrometer meters
 src/main/resources/theme-resources/
-  templates/                    bp-*.ftl pages and the bot-protection.ftl macro
+  templates/bp-captcha.ftl      the standalone CAPTCHA step's page
   messages/messages_en.properties
-  resources/js/altcha/          vendored ALTCHA widget (MIT), served locally
+  resources/js/bot-protection/  captcha.js, the widget loader (and ALTCHA solver)
 ```
 
 ## Verifier SPI
 
-SPI name `captcha-verifier`, so server config looks like `KC_SPI_CAPTCHA_VERIFIER_<PROVIDER>_<KEY>`. It is a public SPI, so customers can add vendors. The verifier's job is only to talk to the vendor and normalize the answer. It makes no pass/fail decision; that is `VerdictPolicy`'s job.
+SPI name `captcha-verifier`, so server config looks like `KC_SPI_CAPTCHA_VERIFIER_<PROVIDER>_<KEY>`. It is a public SPI, so other extensions can add vendors. The verifier's job is only to talk to the vendor and normalize the answer. It makes no pass/fail decision; that is `VerdictPolicy`'s job.
 
 ```java
 public interface CaptchaVerifierProvider extends Provider {
@@ -75,7 +88,7 @@ The SPI owns its own data classes (nothing is borrowed from Keycloak's private r
     - `INVALID`: a bad, expired, or reused token, or the wrong site key;
     - `MISSING`: no token was submitted;
     - `ERROR`: timeout, 5xx, unreachable, or an unparseable response;
-    - `MISCONFIGURED`: the vendor rejected our secret or key.
+    - `MISCONFIGURED`: the vendor rejected the configured secret or key.
   - `score`: normalized to 0.0–1.0, higher means more likely human, null when the vendor gives no score. hCaptcha Enterprise's risk score is inverted to fit.
   - `action`, `hostname`, `challengeTimestamp`, `vendorErrorCodes`, `latencyMillis`.
 
@@ -85,18 +98,20 @@ Vendor notes:
 |---|---|---|---|
 | Turnstile | `challenges.cloudflare.com/turnstile/v0/siteverify` | none | `idempotency_key`; returns action, hostname, cdata; documented always-pass and always-fail test keys |
 | reCAPTCHA v3 | `www.google.com/recaptcha/api/siteverify` | 0.0–1.0 | Returns action and hostname |
-| reCAPTCHA Enterprise | `recaptchaenterprise.googleapis.com/v1/projects/{project}/assessments` | 0.0–1.0 | API-key auth; `tokenProperties.valid` / `invalidReason`; optional account defender later |
+| reCAPTCHA Enterprise | `recaptchaenterprise.googleapis.com/v1/projects/{project}/assessments` | 0.0–1.0 | API-key auth; `tokenProperties.valid` / `invalidReason` |
 | hCaptcha | `api.hcaptcha.com/siteverify` | Enterprise only (inverted) | Free tier has no score |
 | ALTCHA | none (local) | none | Server issues an HMAC-signed challenge with an expiry; verify recomputes locally; solutions are single-use via the store |
 
-**As built (2026-10-27):** Turnstile, reCAPTCHA v3 and hCaptcha share `SiteverifyVerifier`, since all three take a form POST of secret and token and answer in the same shape. hCaptcha also sends `sitekey`, so tokens from another site key are rejected. ALTCHA:
+Turnstile, reCAPTCHA v3 and hCaptcha share `SiteverifyVerifier`, since all three take a form POST of secret and token and answer in the same shape. hCaptcha also sends `sitekey`, so tokens from another site key are rejected.
 
-- **Protocol.** ALTCHA's SHA-256 scheme, compatible with its official widget: `challenge = SHA-256(salt + secret number)`, signed with HMAC-SHA256 under the realm's `hmac-key`. The salt carries `expires` and the page's `action` as `?expires=…&action=…` parameters, so both are covered by the hash and the signature, and a solution for one page fails the action check on another.
+ALTCHA:
+
+- **Protocol.** ALTCHA's SHA-256 scheme, compatible with its official widget: `challenge = SHA-256(salt + secret number)`, signed with HMAC-SHA256 under the realm's `hmac-key`. The salt carries `expires` and the page's `action` as parameters, so both are covered by the hash and the signature, and a solution for one page fails the action check on another.
 - **Challenge endpoint.** `GET /realms/{realm}/bot-protection/altcha/challenge?action=`, public, 404 unless the realm uses ALTCHA. Issuing costs one hash and one HMAC and stores nothing.
 - **Replay.** A solution is accepted once: the challenge goes into the store with `putIfAbsent` until it expires.
 - **Key.** Generated on PUT when absent (32 random bytes). Because PUT replaces the whole config, a PUT that omits the key rotates it, which only invalidates outstanding challenges.
 - **Widget.** `captcha.js` solves with Web Crypto starting at page load (about half a second at the default difficulty), so no third-party script or CSP origin is needed. Custom themes can use the official ALTCHA widget with the `challenge` path from `captchaParams`.
-- **What it is.** Proof of work stops scripts that never run the page's JavaScript, which is what the stuffing attacks we have seen do, and makes every attempt cost CPU. It does not distinguish humans from bots the way a scoring vendor does: a determined attacker can solve challenges in code. There is no score, so the score thresholds and `ext-condition-bot-risk`'s score option do not apply.
+- **What it is.** Proof of work stops scripts that never run the page's JavaScript, which is how typical credential-stuffing tools operate, and makes every attempt cost CPU. It does not distinguish humans from bots the way a scoring vendor does: a determined attacker can solve challenges in code. There is no score, so the score thresholds and `ext-condition-bot-risk`'s score option do not apply.
 
 HTTP goes through Keycloak's `HttpClientProvider`, with a per-request `RequestConfig` setting connect and read timeouts (default 3 s total, server-configurable). There is no retry inside the auth request. Vendors already make their tokens single-use; ALTCHA replay protection uses the store's `putIfAbsent`.
 
@@ -121,12 +136,14 @@ Defaults:
 | ERROR | per `vendor-error-policy`: `flag` (default), `block`, or `pass` |
 | MISCONFIGURED, or realm vendor config absent or incomplete | BLOCK, always, including in monitor mode; not configurable |
 
+Score-based blocking is off by default (block threshold 0.0). Realms enable it after reviewing their score distribution in monitor mode.
+
 `mode` per execution:
 
 - `enforce` (default) applies the table above.
-- `monitor` downgrades every BLOCK to FLAG and records what would have happened (`bot_would_block=true`).
+- `monitor` downgrades every BLOCK to FLAG and records what would have happened (`bp_would_block=true`).
 
-Monitor mode is the safe rollout path.
+Monitor mode is the safe rollout path. Configuration errors fail closed even in monitor mode; `PUT /config` validation plus a startup warning for each realm that has a protected flow but no vendor config make that hard to hit by accident.
 
 On FLAG, the authenticator sets auth note `bp.verdict=FLAG` (plus the score) and continues. `ext-condition-bot-risk` reads that note.
 
@@ -138,22 +155,22 @@ Every provider id uses the `ext-` prefix. Each authenticator's help text says wh
 
 This replaces the stock "Username Password Form" in the browser flow.
 
-- **Implementation (as built):** wraps Keycloak's own `auth-username-password-form`, obtained from its factory at runtime, rather than subclassing it. Subclassing would tie us to one version's constructor and passkey wiring (26.8 adds a session-taking constructor and a conditional-UI helper); delegation lets each 26.x server render and validate exactly as it normally does, with our check placed in front.
+- **Implementation:** wraps Keycloak's own `auth-username-password-form`, obtained from its factory at runtime, rather than subclassing it. Subclassing would tie the extension to one version's constructor and passkey wiring (26.8 adds a session-taking constructor and a conditional-UI helper); delegation lets each 26.x server render and validate exactly as it normally does, with the CAPTCHA check placed in front.
 - **`authenticate`:** adds the widget (loader script, attributes, CSP) to the form provider, then lets Keycloak's form render its stock page.
 - **`action`:** CAPTCHA first, then the password.
   1. Read the token from the form.
   2. Verify it and apply the policy.
   3. On BLOCK, re-render with `captchaFailed` using `context.challenge(...)`, not `failureChallenge`, so brute-force detection does not count it. Emit a `LOGIN_ERROR` event with error `captcha_*`, and look up no user.
   4. On PASS or FLAG, call `validateUserAndPassword` as usual.
-- **Passkey bypass (as built):** a submission carrying WebAuthn fields and no password skips the CAPTCHA and goes to Keycloak's form. With no password there is nothing to stuff and no hash to pay for, and a fake WebAuthn field sent alongside a password is still checked, so servers whose form has no passkey support cannot be bypassed.
+- **Passkey bypass:** a submission carrying WebAuthn fields and no password skips the CAPTCHA and goes to Keycloak's form. With no password there is nothing to stuff and no hash to pay for, and a fake WebAuthn field sent alongside a password is still checked, so servers whose form has no passkey support cannot be bypassed.
 
 ### `ext-bp-username-form`
 
-The username-first variant. The CAPTCHA sits on the username step, which also limits enumeration. Same verify-first rule. As built, both forms share `AbstractCaptchaForm`; the passkey bypass requires both username and password to be absent, so a fake WebAuthn field cannot be used to probe usernames on servers whose form has no passkey support.
+The username-first variant. The CAPTCHA sits on the username step, which also limits enumeration. Same verify-first rule. Both forms share `AbstractCaptchaForm`; the passkey bypass requires both username and password to be absent, so a fake WebAuthn field cannot be used to probe usernames on servers whose form has no passkey support.
 
 ### `ext-bp-captcha-step`
 
-A standalone interstitial that renders `bp-captcha.ftl` (widget only) and verifies on submit. Use it before "reset-credentials-choose-user", before magic-link or email-OTP send steps, on the device-grant verification page flow, and anywhere a form we do not own needs protection. `requiresUser=false`.
+A standalone interstitial that renders `bp-captcha.ftl` (widget only) and verifies on submit. Use it before "reset-credentials-choose-user", before magic-link or email-OTP send steps, on the device-grant verification page flow, and anywhere a form this extension does not wrap needs protection. `requiresUser=false`.
 
 ### `ext-bp-registration`
 
@@ -166,33 +183,25 @@ A conditional authenticator.
 - **Match:** the condition matches when the verdict note is FLAG, or when the score is below a configured threshold. There is a negate option.
 - **Use:** wrap an OTP or email-OTP sub-flow so a risky login steps up instead of being blocked.
 - **No verdict:** when no CAPTCHA ran in this flow (for example, a passkey login), it does not match by default; this is configurable.
-
-As built (2026-10-28):
-
 - **Config.** `bp-match-flag` (default on), `bp-score-below` (empty by default, so off), `bp-no-verdict` (`no-match` by default, or `match`), and `bp-negate`. Negate inverts the verdict-based answer only; the no-verdict answer is used as configured, so negating never turns "no CAPTCHA ran" into a step-up by accident.
 - **Notes keep the riskiest result.** When several CAPTCHA steps run in one authentication session (or a user retries the form), a FLAG stays a FLAG and the lowest score is kept. Passing a later check does not clear an earlier warning.
 - **Monitor mode pairs with it.** A check monitor mode would have blocked becomes a FLAG, so a realm can roll out with monitor mode plus this condition around OTP and step up exactly the logins enforce mode would block.
-- **Tested** with Keycloak's Deny Access authenticator standing in for OTP inside the conditional sub-flow (`BotRiskStepUpTest`): a clean login skips it, and a vendor outage, a monitor-mode tokenless login, and a score under the condition's threshold all run it.
 
 ### Direct-grant gate
 
 Direct grant has no page. Two cooperating pieces enforce the gate before any password hash:
 
 - **`ext-direct-grant-gate` client-policy executor.**
-  - **Trigger:** the `RESOURCE_OWNER_PASSWORD_CREDENTIALS_REQUEST` client-policy event, which fires before authentication.
-  - **Modes:** `deny`, or `allow-if` with a client-id allowlist and source CIDRs.
+  - **Trigger:** the `RESOURCE_OWNER_PASSWORD_CREDENTIALS_REQUEST` client-policy event. On 26.0 through current 26.x the token endpoint authenticates the client, checks that the client allows the grant, raises this event, and only then creates the authentication session and runs the direct-grant flow, so a denied request never reaches a password check or the brute-force counter.
   - **Why an executor:** client policies apply to every client matching the policy's condition (for example "any client"), regardless of per-client flow overrides. That closes the "attacker moves to another client" gap.
-  - **On deny:** respond `invalid_grant` or `unauthorized_client` with an event.
-- **`ext-direct-grant-role-gate` authenticator.** Placed in the direct-grant flow after "Username Validation" and before "Password". It allows only users holding a configured role. A user lookup is cheap; the password hash is what we avoid. Same events.
+  - **Rule.** Config keys `mode` (`enforce` or `monitor`), `allowed-clients` and `allowed-cidrs`. A request passes only when it matches every list that is set; with neither set, every password grant is denied. CIDRs accept IP literals only (no DNS) and are validated when the client profile is saved. The address is Keycloak's view of the client IP, after its proxy settings.
+  - **Answer.** `400 unauthorized_client` with description `direct_grant_denied` (RFC 6749 defines `unauthorized_client` for exactly this case). The executor has no access to the request's event builder, so Keycloak records the event itself: error `unauthorized_client`, with `direct_grant_denied` in the `reason` detail on 26.0 and in `client_policy_error_detail` on newer versions. Monitor mode logs each would-be denial at INFO (realm, client, address) because there is no event to annotate. Successful password grants already appear in the event store as `LOGIN` events with the client and address, which is the inventory to build allowlists from.
+  - **Built-in alternative.** Keycloak's own `reject-ropc-grant` executor denies the grant outright. This executor adds the allowlists and monitor mode.
+- **`ext-direct-grant-role-gate` authenticator.** Placed in the direct-grant flow after "Username Validation" and before "Password". It allows only users holding a configured role. A user lookup is cheap; the password hash is what the gate avoids.
+  - A user without the role gets exactly the response a wrong password gets, so the gate is not an account-existence oracle by content. Keycloak changed that response from 401 to 400 in 26.6 ([keycloak#45812](https://github.com/keycloak/keycloak/issues/45812)), so the gate picks the status from the running server's version. It uses `forceChallenge`, which does not count toward brute-force lockout.
+  - The gate skips the password hash, so a role-less existing user is answered faster than an unknown user (which gets Keycloak's dummy hash). This timing difference is accepted because avoiding the hash is the point; the executor, which runs before any lookup, has no such difference.
+  - A missing or unknown role answers 503 and records `bp_reason=not_configured`, in both modes.
 - **Docs:** the README covers disabling the grant on built-in clients (`admin-cli`, `account-console`, `security-admin-console`) where unused, the migration to authorization code with PKCE, and why edge rules cannot target `client_id` in a POST body.
-
-As built (2026-10-27):
-
-- **Event timing confirmed.** On 26.0 through current 26.x the token endpoint authenticates the client, checks that the client allows the grant, raises `RESOURCE_OWNER_PASSWORD_CREDENTIALS_REQUEST`, and only then creates the authentication session and runs the direct-grant flow. `DirectGrantTest.deniedBeforeThePasswordIsChecked` proves it on every CI version: a wrong password gets the gate's answer, not `invalid_grant`, and the brute-force counter stays at zero.
-- **Executor rule.** Config keys `mode` (`enforce` or `monitor`), `allowed-clients` and `allowed-cidrs`. A request passes only when it matches every list that is set; with neither set, every password grant is denied. CIDRs accept IP literals only (no DNS) and are validated when the client profile is saved. The address is Keycloak's view of the client IP, after its proxy settings.
-- **Executor answer.** `400 unauthorized_client` with description `direct_grant_denied` (RFC 6749 defines `unauthorized_client` for exactly this case). The executor has no access to the request's event builder, so Keycloak records the event itself: error `unauthorized_client`, with `direct_grant_denied` in the `reason` detail on 26.0 and in `client_policy_error_detail` on newer versions. Monitor mode logs each would-be denial at INFO (realm, client, address) because there is no event to annotate. Successful password grants already appear in the event store as `LOGIN` events with the client and address, which is the inventory to build allowlists from.
-- **Built-in alternative.** Keycloak's own `reject-ropc-grant` executor denies the grant outright. Ours adds the allowlists and monitor mode.
-- **Role gate answer.** A user without the role gets exactly the response a wrong password gets, so the gate is not an account-existence oracle by content. Keycloak changed that response from 401 to 400 in 26.6 (keycloak issue 45812), so the gate picks the status from the running server's version. It uses `forceChallenge`, which does not count toward brute-force lockout. The gate skips the password hash, so a role-less existing user is answered faster than an unknown user (which gets Keycloak's dummy hash); this timing difference is accepted because avoiding the hash is the point, and the executor, which runs before any lookup, has no such difference. A missing or unknown role answers 503 and records `bp_reason=not_configured`, in both modes.
 
 ### `ext-bp-send-throttle`
 
@@ -201,36 +210,18 @@ An authenticator placed immediately before an email-sending step (reset-credenti
 - **Cooldowns:** per-user and per-IP, in the store, with defaults of 60 s per user and N sends per IP per 10 minutes.
 - **When throttled:** it renders the same "email sent" info page the real step would show, so the response does not reveal whether the account exists. Nothing is sent, and the flow stops there. It emits `SEND_*_ERROR` with `send_throttled`.
 - **Store:** both counters use the configured store (default `keycloak`, which is cluster-wide).
-- **Return trip (as built):** following the emailed link re-runs the reset flow; the throttle recognizes it (`ACTION_TOKEN_USER` auth note, as Keycloak's own email step does) and lets it through uncounted.
+- **Return trip:** following the emailed link re-runs the reset flow; the throttle recognizes it (`ACTION_TOKEN_USER` auth note, as Keycloak's own email step does) and lets it through uncounted.
 
 ## Store SPI
 
-SPI name `bot-protection-store`. A small contract:
+SPI name `bot-protection-store`. A small contract: `tryAcquire(key, limit, window)` for fixed-window rate limits and `putIfAbsent(key, ttl)` for single-use keys. Keys are namespaced by realm id and purpose.
 
-```java
-public interface BotProtectionStoreProvider extends Provider {
-  /** Increments a fixed-window counter; returns the new count. */
-  long increment(String key, Duration window);
-  /** Returns true if the key was absent and is now set; false if it already existed. */
-  boolean putIfAbsent(String key, Duration ttl);
-}
-```
+| Id | Scope | Use |
+|---|---|---|
+| `keycloak` (default) | cluster-wide | built on Keycloak's `SingleUseObjectProvider` |
+| `memory` | per node, bounded size | opt-in alternative; fails open when full of live entries |
 
-Keys are namespaced by realm id and purpose. Implementations:
-
-| Id | Selected when | Scope | Use |
-|---|---|---|---|
-| `infinispan` | Keycloak is running with Infinispan (probe: `InfinispanConnectionProvider` available) | cluster-wide | default when present |
-| `memory` | Infinispan absent | per node, bounded size, approximate | per-request counters, ALTCHA replay |
-| `jpa` | explicitly selected per purpose | cluster-wide, persisted | low-volume cooldowns only; never per-request login counters |
-
-The default is chosen by `order()` after the probe; `KC_SPI_BOT_PROTECTION_STORE_PROVIDER` overrides it. Per-purpose override: `KC_SPI_BOT_PROTECTION_STORE_COOLDOWN_PROVIDER=jpa`.
-
-The `jpa` store needs one table, `BP_COUNTER`, with columns realm id, key, count, and expiry, plus an `IDX_P2_` index, a dated Liquibase changelog, cleanup on realm removal, and a periodic purge of expired rows. Writes use upserts so CockroachDB has no read-then-write race.
-
-**As built (2026-10-27):** Keycloak's own `SingleUseObjectProvider` (public `server-spi`, identical in 26.0 and 26.8) already offers `putIfAbsent` with a lifespan, and is backed by Infinispan, remote Infinispan, or, from 26.8, the database. The default store, `keycloak`, is built on it, so it uses Infinispan when the server does and the database when it does not, without our own cache or table. A rate limit of N per window is N slot keys each held for the window, checked with reads before any write. The separate `jpa` store was dropped as redundant; `memory` remains as an opt-in, node-local alternative. The Infinispan cache question below no longer applies.
-
-Open item (superseded): the Infinispan implementation needs a cache. Options are defining a dedicated cache at runtime through the embedded cache manager, or reusing an existing cache with namespaced keys. Decide at scaffold time, after checking what the current 26.x cache configuration allows and how the Infinispan-removal work changes it.
+Keycloak's `SingleUseObjectProvider` (public `server-spi`, identical in 26.0 and 26.8) already offers `putIfAbsent` with a lifespan, and is backed by Infinispan, remote Infinispan, or, from 26.8, the database. Building the default store on it means the extension follows whatever the running server uses, without its own cache or table. A rate limit of N per window is N slot keys each held for the window, checked with reads before any write, so a saturated key costs reads only. `KC_SPI_BOT_PROTECTION_STORE_PROVIDER` selects the store.
 
 ## Configuration
 
@@ -244,11 +235,11 @@ Two kinds of configuration: one vendor setup per realm, and policy settings per 
 | `site-key` | public |
 | `secret` | Turnstile, reCAPTCHA v3, hCaptcha; masked |
 | `project-id`, `api-key` | reCAPTCHA Enterprise; `api-key` masked |
-| `hmac-key` | ALTCHA; masked; generated on first PUT if absent |
+| `hmac-key` | ALTCHA; masked; generated on PUT if absent |
 | `hostnames` | allowed hostnames in vendor responses; defaults to the realm's frontend hostname |
 | `send-remote-ip` | default true |
 
-Sensitive values: Keycloak's own realm API returns every realm attribute to anyone with view-realm, so masking in our API protects only against casual display. Sensitive keys therefore also accept vault references (`${vault.<key>}`), resolved at verification time; the README recommends them.
+Sensitive values: Keycloak's own realm API returns every realm attribute to anyone with view-realm, so masking in this extension's API protects only against casual display. Sensitive keys therefore also accept vault references (`${vault.<key>}`), resolved at verification time; the README recommends them.
 
 Admin REST at `/admin/realms/{realm}/bot-protection/config`. `AdminPermissionEvaluator` moved package in Keycloak 26.3, which changed the `AdminRealmResourceProvider.getResource` signature; the provider is a dynamic proxy and permission checks are called reflectively, so one jar runs on 26.0 through current.
 
@@ -257,24 +248,22 @@ Admin REST at `/admin/realms/{realm}/bot-protection/config`. `AdminPermissionEva
 - DELETE clears the config.
 - Every mutation emits an admin event.
 
-A later addition: `POST .../config/test`, which runs a siteverify with the vendor's test keys or a dry call to confirm the credentials work.
-
 **Per execution** (`ProviderConfigProperty`, typed wrapper with defaults):
 
 | Key | Default |
 |---|---|
 | `bp-mode` | `enforce` |
-| `bp-action` | provider-specific, e.g. `login`, `register`, `reset`, `send` |
+| `bp-action` | provider-specific, e.g. `login`, `username`, `register`, `verify` |
 | `bp-flag-threshold` | 0.5 |
 | `bp-block-threshold` | 0.0 |
 | `bp-max-token-age-seconds` | 300 |
 | `bp-vendor-error-policy` | `flag` |
 
-**Server-wide** (`Config.Scope`): HTTP timeouts, memory-store size, purge interval.
+**Server-wide** (`Config.Scope`): HTTP timeouts, ALTCHA difficulty and challenge lifetime, store selection and memory-store size.
 
 ## Theme
 
-The template attribute contract, set on every page we render:
+The template attribute contract, set on every page the extension protects:
 
 - `captchaRequired` (boolean)
 - `captchaVendor`
@@ -286,15 +275,14 @@ The template attribute contract, set on every page we render:
 
 Supporting pieces:
 
-- **As built for the password form:** no template override. `LoginFormsProvider.addScript` (public SPI since before 26.0; rendered by the base and keycloak.v2 layouts) adds a loader script from `theme-resources` that inserts the widget into the page's form, so the stock `login.ftl` is used unchanged. Rendering our own `bp-login.ftl` through `createForm` would lose the page-specific beans Keycloak sets for its own pages. The standalone step still needs its own page.
-- **Templates (original plan).** Pages ship in `theme-resources` with our own names (`bp-login.ftl`, `bp-login-username.ftl`, `bp-captcha.ftl`), derived from `keycloak.v2`'s equivalents, so they render under the base theme and any theme that extends it. Registration and reset use the stock templates plus the `bot-protection.ftl` macro (`<@bp.widget/>`), which a custom theme includes. Risk: our pages drift from upstream `keycloak.v2` markup across 26.x. Keep them minimal and cover them with a Cypress smoke test per supported version.
-- **phasetwo-ui.** A Keycloakify component and page mappings for `bp-*` page ids, consuming the same attributes. Tracked as a separate PR in that repo. As built (2026-10-29): no component was needed. phasetwo-ui's template already inserts `kcContext.scripts`, so the loader renders the widget on its login, username and registration forms unchanged; the theme gained only a `bp-captcha.ftl` page (p2-inc/keycloak-themes#121). Checked in Chromium with ALTCHA and with Turnstile's test keys.
+- **No template overrides for Keycloak's own pages.** `LoginFormsProvider.addScript` (public SPI since before 26.0; rendered by the base and keycloak.v2 layouts) adds a loader script from `theme-resources` that inserts the widget into the page's form, so the stock `login.ftl`, `login-username.ftl` and `register.ftl` are used unchanged. Rendering replacement templates through `createForm` would lose the page-specific beans Keycloak sets for its own pages, and would drift from upstream markup across 26.x. Only the standalone CAPTCHA step has its own page, `bp-captcha.ftl`.
+- **Keycloakify themes.** Templates that insert `kcContext.scripts` get the widget on the login, username and registration forms with no changes; they need a page for the `bp-captcha.ftl` id to support the CAPTCHA step.
 - **CSP.** Keycloak's default realm headers include `frame-src 'self'`, which blocks vendor iframes. Protected pages add the vendor's origins to `frame-src` through `SecurityHeadersOptions.allowFrameSrc`, for that response only, so admins need not loosen CSP realm-wide. The default realm CSP has no `script-src`; a realm that adds one must allow the vendor origins itself (README).
-- **ALTCHA.** The widget is served from our theme resources, so no third-party origin is needed.
+- **ALTCHA.** The solver is served from the extension's theme resources, so no third-party origin is needed.
 
 ## Events and metrics
 
-On the existing event types (`LOGIN`, `LOGIN_ERROR`, `REGISTER`, `REGISTER_ERROR`, `RESET_PASSWORD`, `SEND_RESET_PASSWORD_ERROR`, …), add these details:
+On the existing event types (`LOGIN`, `LOGIN_ERROR`, `REGISTER`, `REGISTER_ERROR`, `RESET_PASSWORD`, `SEND_RESET_PASSWORD_ERROR`, …), the extension adds these details:
 
 - `bp_vendor`
 - `bp_verdict`
@@ -318,13 +306,7 @@ Error strings:
 
 Successful logins carry the verdict too, because successful stuffed logins are visible only in the event store.
 
-Micrometer metrics (through Keycloak's Quarkus registry) carry labels for realm, vendor, verdict, and path (`login`, `username`, `register`, `reset`, `send`, `direct_grant`). They are:
-
-- counter `keycloak_bot_protection_verdicts_total`;
-- histogram `keycloak_bot_protection_verify_seconds`;
-- counter `keycloak_bot_protection_direct_grant_denied_total`.
-
-As built (2026-10-28): the meters go to Micrometer's global registry, which Keycloak's Quarkus runtime backs with its Prometheus registry, so they appear on the management interface's `/metrics` when the server runs with `metrics-enabled=true`. Names and labels:
+The meters go to Micrometer's global registry, which Keycloak's Quarkus runtime backs with its Prometheus registry, so they appear on the management interface's `/metrics` when the server runs with `metrics-enabled=true`. Labels are bounded (realm, provider ids, enum names); no label carries user input.
 
 | Prometheus name | Labels |
 |---|---|
@@ -337,7 +319,7 @@ Monitor-mode would-be denials are counted with `mode="MONITOR"`. For the client-
 
 No tokens or secrets are ever logged; IPs are logged at debug only.
 
-## Path coverage (v1)
+## Path coverage
 
 | Path | Control |
 |---|---|
@@ -347,7 +329,7 @@ No tokens or secrets are ever logged; IPs are logged at debug only.
 | Reset credentials | `ext-bp-captcha-step` before choose-user; `ext-bp-send-throttle` before send |
 | Magic link / email OTP send | `ext-bp-captcha-step` + `ext-bp-send-throttle` before the send step |
 | Account / admin console | covered when the realm default browser flow is protected; docs on disabling unused built-in clients |
-| Device grant | `ext-bp-captcha-step` in the flow behind the verification page |
+| Device grant | `ext-bp-captcha-step` in the flow behind the verification page, which runs the browser flow on every supported version |
 | Direct grant | `ext-direct-grant-gate` executor + `ext-direct-grant-role-gate` |
 | First/post-broker, refresh, client credentials, token exchange, CIBA | documentation only |
 
@@ -356,58 +338,26 @@ No tokens or secrets are ever logged; IPs are logged at debug only.
 Unit tests:
 
 - `VerdictPolicy` truth table.
-- Each vendor's response parsing, with recorded fixtures.
+- Each vendor's response parsing, against an in-process WireMock.
 - ALTCHA challenge and verification.
 - Store implementations.
 
-Integration tests (Testcontainers on `quay.io/phasetwo/keycloak-crdb`, matrix 26.0, a middle 26.x, and the latest 26.x):
+Integration tests (Testcontainers on `quay.io/phasetwo/keycloak-crdb`, matrix of 26.0, a middle 26.x, and the latest 26.x):
 
 - A WireMock vendor endpoint covering pass, fail, low score, timeout, 5xx, and bad secret. Turnstile's real test keys are used in one smoke test.
 - **The tokenless suite:** for every protected path, a tokenless POST with the *correct* password must fail, and must not increment the brute-force counter.
 - Monitor mode allows and records `bp_would_block`.
 - Missing config fails closed in both modes, and the startup warning names the realm.
-- Direct-grant gate: deny, client allowlist, CIDR, role, and a per-client flow override that the executor still catches.
+- Direct-grant gate: deny, client allowlist, CIDR, role, and a per-client flow override that the executor still catches. `DirectGrantTest` proves a wrong password gets the gate's answer, not `invalid_grant`, and that the brute-force counter stays at zero.
+- `ext-condition-bot-risk`, with Keycloak's Deny Access authenticator standing in for OTP inside the conditional sub-flow: a clean login skips it, and a vendor outage, a monitor-mode tokenless login, and a score under the condition's threshold all run it.
 - Send throttle: no email sent and an identical response for existing and non-existing users.
-- Events carry the details.
-- Store: memory and jpa (Infinispan in the default container).
+- Events carry the details; metrics change as expected.
 
-Cypress (per supported version): the widget renders on each `bp-*` page and on registration under `keycloak.v2`, and the CSP header includes the vendor origins.
-
-As built (2026-10-28): `CaptchaWidgetCypressTest` runs in CI on every matrix version. It covers the login form with all five vendors, registration (Turnstile) and the CAPTCHA step page (ALTCHA), all on keycloak.v2. Third-party vendor scripts are replaced by fakes that yield a known token, and the vendor stand-in accepts only that token. ALTCHA is solved in the browser for real. The CSP header is asserted by the plain-HTTP integration tests instead. ALTCHA needs a secure context, because Web Crypto exists only there; production logins run over HTTPS, and the test marks its plain-HTTP origin as secure.
-
-## Plan and estimate
-
-| Phase | Scope | Days |
-|---|---|---|
-| 1 | Scaffold on oss-parent, CI matrix, test harness, WireMock base | 2 |
-| 2 | Verifier SPI, Turnstile, reCAPTCHA Enterprise, `VerdictPolicy`, realm config + REST | 4 |
-| 3 | Username-password form, username form, captcha step, registration, theme pages, CSP, events | 5 |
-| 4 | Store SPI (memory, infinispan, jpa), send throttle | 3 |
-| 5 | Direct-grant executor + role gate | 2 |
-| 6 | reCAPTCHA v3, hCaptcha, ALTCHA (incl. widget, replay) | 3 |
-| 7 | `ext-condition-bot-risk`, metrics, tokenless suite across paths, Cypress | 3 |
-| 8 | README, migration guide from magic-link Turnstile, phasetwo-ui component PR | 3 |
-| | **Total** | **25** |
-
-This is higher than the brief's 18–22 days because v1 now ships all five vendors, three store implementations, and the 26.0–26.x matrix.
+Cypress (per supported version): `CaptchaWidgetCypressTest` covers the login form with all five vendors, registration (Turnstile) and the CAPTCHA step page (ALTCHA), all on keycloak.v2. Third-party vendor scripts are replaced by fakes that yield a known token, and the vendor stand-in accepts only that token. ALTCHA is solved in the browser for real. The CSP header is asserted by the plain-HTTP integration tests. ALTCHA needs a secure context, because Web Crypto exists only there; real deployments serve logins over HTTPS, and the test marks its plain-HTTP origin as secure.
 
 ## Risks
 
 - **Vendor outage:** with ERROR mapped to FLAG by default, an outage weakens protection instead of blocking logins. Pairing the CAPTCHA with `ext-condition-bot-risk` → OTP keeps a second barrier up during an outage.
-- **Template drift** in `bp-*` pages across 26.x and in customer themes; mitigated by keeping the pages minimal, the macro, and Cypress per version.
-- **Passkey conditional UI** differs across 26.x; feature-probed, and the bypass is off when the feature is absent.
+- **Theme drift:** custom themes that do not render the server-side `scripts` list need their own widget integration through the attribute contract.
+- **Passkey conditional UI** differs across 26.x; the forms delegate to Keycloak's own, so each version keeps its own behavior.
 - **Score false positives:** start realms in monitor mode, read the score distribution from events and metrics, then enforce.
-- **CockroachDB load from the `jpa` store:** restricted to low-volume cooldowns with upserts.
-
-## Open items
-
-1. ~~Infinispan store cache strategy.~~ Resolved 2026-10-27: the store is built on Keycloak's `SingleUseObjectProvider` (see Store SPI).
-2. ~~Client-policy event timing for direct grant on 26.0 vs current.~~ Resolved 2026-10-27: the event is raised before the direct-grant flow on every supported version (see Direct-grant gate).
-3. ~~Monitor mode and missing config.~~ Decided 2026-10-26: configuration errors fail closed in monitor mode too. `PUT /config` validation plus a startup warning for each realm that has a protected flow but no vendor config make it hard to hit by accident.
-4. ~~Device-grant coverage depends on the verification page running the browser flow, so confirm this on 26.0.~~ Resolved 2026-11-02: it does on every supported version; `DeviceGrantTest` runs on 26.0.8, 26.4.7 and 26.8.1.
-5. ~~`POST /config/test` in v1.~~ Decided 2026-10-26: deferred past v1; PUT-time validation covers most mistakes.
-
-## Product decisions (2026-10-26)
-
-- One CAPTCHA vendor per realm in v1; per-client or per-flow vendors may be added later if a customer needs them.
-- Default thresholds: flag below 0.5, no score-based blocking (block threshold 0.0), max token age 300 s. Realms enable score blocking after reviewing their score distribution in monitor mode.

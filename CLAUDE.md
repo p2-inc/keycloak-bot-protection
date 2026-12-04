@@ -100,7 +100,7 @@ Every protected page gets the loader script automatically. Custom themes (Keyclo
 - Configuration errors (missing or rejected vendor keys) always fail closed, including in monitor mode. Vendor outages map to FLAG by default.
 - No hard dependency on Infinispan; counters go through the store SPI.
 - No dependency on keycloak-magic-link in either direction.
-- This repository will be public: no customer names, hostnames, IPs, realm or client names, or incident details anywhere, including commits and PRs.
+- This repository is public: no customer names, hostnames, IPs, realm or client names, or incident details anywhere, including commits and PRs.
 
 ## Test Infrastructure
 
@@ -123,4 +123,4 @@ Every protected page gets the loader script automatically. Custom themes (Keyclo
 
 ## Releases
 
-`.github/workflows/release.yml` is present but inactive (manual trigger only, job disabled): release-on-merge publishes to Maven Central, which must not happen while the repository is private. Activation steps are in the file header.
+`.github/workflows/release.yml` is present but inactive (manual trigger only, job disabled) until the first release; once active, every merge to `main` publishes to Maven Central. Activation steps are in the file header.
