@@ -4,7 +4,7 @@
   <groupId>io.phasetwo.keycloak</groupId>
   <artifactId>keycloak-bot-protection</artifactId>
   <packaging>jar</packaging>
-  <version>0.1-SNAPSHOT</version>
+  <version>0.1</version>
 
   <name>Phase Two Keycloak Bot Protection</name>
   <description>Bot and credential-stuffing protection for Keycloak login paths.</description>
@@ -33,7 +33,7 @@
   <scm>
     <url>https://github.com/p2-inc/keycloak-bot-protection</url>
     <connection>scm:git:git@github.com:p2-inc/keycloak-bot-protection.git</connection>
-    <tag>HEAD</tag>
+    <tag>v0.1</tag>
   </scm>
 
   <properties>
