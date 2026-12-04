@@ -12,6 +12,7 @@ updates:
       - dependency-name: "org.keycloak:keycloak-server-spi-private"
       - dependency-name: "org.keycloak:keycloak-services"
       - dependency-name: "io.micrometer:micrometer-core"
+      - dependency-name: "jakarta.ws.rs:jakarta.ws.rs-api"
   - package-ecosystem: npm
     directory: /src/test/e2e
     schedule:
