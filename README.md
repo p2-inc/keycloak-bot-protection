@@ -2,7 +2,7 @@
 
 Bot and credential-stuffing protection for Keycloak. It checks a CAPTCHA on every login page Keycloak renders, before any user lookup or password check, and it adds gates and throttles to the paths that render no page: the password grant and email-sending steps.
 
-This extension is used in the [Phase Two](https://phasetwo.io) cloud offering. It is source-available under the [Elastic License 2.0](COPYING); please consult the license for information regarding use.
+This extension is developed by [Phase Two](https://phasetwo.io). It is source-available under the [Elastic License 2.0](COPYING); please consult the license for information regarding use.
 
 Status: in development; not yet released.
 
