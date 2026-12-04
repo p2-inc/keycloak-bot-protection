@@ -46,7 +46,7 @@
     -->
     <keycloak.version>26.0.8</keycloak.version>
     <keycloak-test.version>26.8.1</keycloak-test.version>
-    <keycloak-admin-client.version>26.0.9</keycloak-admin-client.version>
+    <keycloak-admin-client.version>26.0.13</keycloak-admin-client.version>
     <!-- The Micrometer that Keycloak 26.0's Quarkus ships; the server provides it at runtime. -->
     <micrometer.version>1.13.5</micrometer.version>
     <lombok.version>1.18.46</lombok.version>
