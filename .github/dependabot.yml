@@ -5,14 +5,14 @@ updates:
     schedule:
       interval: weekly
     ignore:
-      # The Keycloak server APIs are `provided` and compiled against the oldest supported Keycloak
-      # on purpose; the Keycloak the extension runs in supplies them. Raising them would drop
-      # support for older Keycloak versions.
+      # Libraries the Keycloak server supplies (`provided`), compiled against the oldest supported
+      # Keycloak on purpose. Raising them would drop support for older Keycloak versions.
       - dependency-name: "org.keycloak:keycloak-server-spi"
       - dependency-name: "org.keycloak:keycloak-server-spi-private"
       - dependency-name: "org.keycloak:keycloak-services"
       - dependency-name: "io.micrometer:micrometer-core"
       - dependency-name: "jakarta.ws.rs:jakarta.ws.rs-api"
+      - dependency-name: "org.apache.httpcomponents:httpclient"
   - package-ecosystem: npm
     directory: /src/test/e2e
     schedule:
