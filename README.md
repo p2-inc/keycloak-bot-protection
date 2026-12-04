@@ -4,8 +4,6 @@ Bot and credential-stuffing protection for Keycloak. It checks a CAPTCHA on ever
 
 This extension is developed by [Phase Two](https://phasetwo.io). It is source-available under the [Elastic License 2.0](COPYING); please consult the license for information regarding use.
 
-Status: in development; not yet released.
-
 ## Contents
 
 - [What it protects](#what-it-protects)
@@ -56,7 +54,7 @@ Themes: Keycloak's `keycloak.v2` login theme (and any FreeMarker theme whose lay
 
 Copy `keycloak-bot-protection.jar` into Keycloak's `providers/` directory and rebuild or restart Keycloak.
 
-Once released, the jar is published to Maven Central:
+The jar is published to Maven Central:
 
 ```xml
 <dependency>
