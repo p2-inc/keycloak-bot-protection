@@ -44,7 +44,7 @@
       Compile against the oldest supported Keycloak (26.0.x) so we cannot accidentally use API
       that is missing there. Tests run against newer servers via -Dkeycloak-version (see ci.yml).
     -->
-    <keycloak.version>26.0.8</keycloak.version>
+    <keycloak.version>26.6.3</keycloak.version>
     <keycloak-test.version>26.8.1</keycloak-test.version>
     <keycloak-admin-client.version>26.0.9</keycloak-admin-client.version>
     <!-- The Micrometer that Keycloak 26.0's Quarkus ships; the server provides it at runtime. -->
