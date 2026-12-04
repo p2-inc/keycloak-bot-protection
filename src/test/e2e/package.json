@@ -3,7 +3,7 @@
   "private": true,
   "description": "Browser tests for the CAPTCHA widget script; run by CaptchaWidgetCypressTest in the cypress/included container.",
   "devDependencies": {
-    "cypress": "15.21.2",
+    "cypress": "16.5.0",
     "cypress-multi-reporters": "2.1.0",
     "mochawesome": "8.1.1"
   }
