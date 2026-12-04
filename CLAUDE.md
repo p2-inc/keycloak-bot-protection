@@ -126,4 +126,4 @@ Every protected page gets the loader script automatically. Custom themes (Keyclo
 
 ## Releases
 
-`.github/workflows/release.yml` is present but inactive (manual trigger only, job disabled) until the first release; once active, every merge to `main` publishes to Maven Central. Activation steps are in the file header.
+`.github/workflows/release.yml` publishes to Maven Central on every merge to `main` that touches more than `.github/**`, `.editorconfig` or Markdown (and on a manual `workflow_dispatch`). It releases the pom's `x.y-SNAPSHOT` as `x.y`, tags `vx.y`, and moves `main` to `x.(y+1)-SNAPSHOT`, with `[ci skip]` commit messages. Merging anything else therefore cuts a release, so batch dependency updates. If a run deploys but fails to push, do not re-run it (Central refuses a second deploy of the same version): recreate the two version commits and the tag by hand and merge them with a `[ci skip]` message.

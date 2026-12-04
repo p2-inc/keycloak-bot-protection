@@ -161,8 +161,9 @@ jobs:
           git add pom.xml
           git commit -m "[ci skip] prepare for next development iteration"
 
-      # The deploy key (base64-encoded, as the action expected it) is written to a directory that
-      # is deleted when the step ends. github.com's host keys are pinned (from
+      # The deploy key (the org secret holds it as a plain PEM private key, as the qcastel action
+      # took it; a base64-encoded key is accepted too) is written to a directory that is deleted
+      # when the step ends. github.com's host keys are pinned (from
       # https://api.github.com/meta) instead of trusted on first use. --atomic: the branch and the
       # tag are pushed together or not at all.
       - name: Push the release commits and tag
@@ -174,7 +175,11 @@ jobs:
           set -euo pipefail
           ssh_dir="$(mktemp -d)"
           trap 'rm -rf "$ssh_dir"' EXIT
-          (umask 077 && printf '%s' "$SSH_PRIVATE_KEY" | base64 -d > "$ssh_dir/id")
+          if [[ "$SSH_PRIVATE_KEY" == *"PRIVATE KEY-----"* ]]; then
+            (umask 077 && printf '%s\n' "$SSH_PRIVATE_KEY" > "$ssh_dir/id")
+          else
+            (umask 077 && printf '%s' "$SSH_PRIVATE_KEY" | base64 -d > "$ssh_dir/id")
+          fi
           unset SSH_PRIVATE_KEY
           cat > "$ssh_dir/known_hosts" <<'EOF'
           github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
