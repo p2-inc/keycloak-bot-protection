@@ -1,8 +1,6 @@
-# INACTIVE until the first release. Release-on-merge publishes to Maven Central. To activate:
-#   1. uncomment the `push:` trigger below,
-#   2. remove `false &&` from the job's `if:`,
-#   3. confirm the SSH_PRIVATE_KEY, GPG_KEY, OSSRH_USERNAME and OSSRH_PASSWORD secrets are
-#      available to this repository.
+# Release-on-merge: every push to main (other than CI-, editor- and docs-only changes) publishes
+# a release to Maven Central. Needs the SSH_PRIVATE_KEY, GPG_KEY, OSSRH_USERNAME and
+# OSSRH_PASSWORD secrets.
 #
 # Produces the same release as the other extensions' qcastel/github-actions-maven-release
 # workflows (maven-release-plugin release:prepare + release:perform, configured by oss-parent),
@@ -19,16 +17,16 @@
 name: release version
 
 on:
-  # push:
-  #   branches:
-  #     - main
-  #   # Don't release for merges that only change CI config, editor settings or docs: the
-  #   # workflow-file sync PRs from shared-github-actions, README banner PRs, README edits.
-  #   # A push that also touches anything else still releases.
-  #   paths-ignore:
-  #     - ".github/**"
-  #     - ".editorconfig"
-  #     - "**.md"
+  push:
+    branches:
+      - main
+    # Don't release for merges that only change CI config, editor settings or docs: the
+    # workflow-file sync PRs from shared-github-actions, README banner PRs, README edits.
+    # A push that also touches anything else still releases.
+    paths-ignore:
+      - ".github/**"
+      - ".editorconfig"
+      - "**.md"
   # Manual release from main, e.g. when a push was skipped by paths-ignore or a release run failed.
   workflow_dispatch:
 
@@ -47,7 +45,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Releases only from main (a manual run can be started from any branch).
-    if: "false && github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[ci skip]')"
+    if: "github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[ci skip]')"
     env:
       RELEASE_BOT_NAME: phasetwo-release-bot
       RELEASE_BOT_EMAIL: support@phasetwo.io
