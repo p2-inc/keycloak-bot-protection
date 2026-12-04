@@ -16,9 +16,7 @@ concurrency:
 jobs:
   build:
     name: Build and integration tests (Keycloak ${{ matrix.keycloak }})
-    # The tests use only Testcontainers' random container names and host ports, so they are safe on
-    # a shared Docker daemon. Nothing else depends on the runner label.
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || 'onprem-runner-large' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
