@@ -56,7 +56,7 @@
     <testcontainers-keycloak.version>4.3.1</testcontainers-keycloak.version>
     <shrinkwrap.version>3.3.7</shrinkwrap.version>
     <rest-assured.version>5.5.7</rest-assured.version>
-    <jacoco.version>0.8.14</jacoco.version>
+    <jacoco.version>0.8.16</jacoco.version>
     <httpclient.version>4.5.14</httpclient.version>
     <wiremock.version>3.13.1</wiremock.version>
     <testcontainers-cypress.version>1.10.0</testcontainers-cypress.version>
