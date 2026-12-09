@@ -135,7 +135,7 @@ jobs:
           if printf '%s' "$GPG_KEY" | grep -q -- '-----BEGIN PGP PRIVATE KEY BLOCK-----'; then
             printf '%s\n' "$GPG_KEY" | gpg --batch --quiet --import
           else
-            printf '%s' "$GPG_KEY" | base64 -d | gpg --batch --quiet --import
+            printf '%s' "$GPG_KEY" | tr -d '[:space:]' | base64 -d | gpg --batch --quiet --import
           fi
           unset GPG_KEY
           gpg --batch --list-secret-keys "$GPG_KEY_ID" >/dev/null
@@ -187,7 +187,7 @@ jobs:
           if printf '%s' "$SSH_PRIVATE_KEY" | grep -q -- '-----BEGIN [A-Z ]*PRIVATE KEY-----'; then
             (umask 077 && printf '%s\n' "$SSH_PRIVATE_KEY" > "$ssh_dir/id")
           else
-            (umask 077 && printf '%s' "$SSH_PRIVATE_KEY" | base64 -d > "$ssh_dir/id")
+            (umask 077 && printf '%s' "$SSH_PRIVATE_KEY" | tr -d '[:space:]' | base64 -d > "$ssh_dir/id")
           fi
           fi
           unset SSH_PRIVATE_KEY
