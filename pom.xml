@@ -58,7 +58,7 @@
     <rest-assured.version>5.5.7</rest-assured.version>
     <jacoco.version>0.8.14</jacoco.version>
     <httpclient.version>4.5.14</httpclient.version>
-    <wiremock.version>3.13.1</wiremock.version>
+    <wiremock.version>3.13.2</wiremock.version>
     <testcontainers-cypress.version>1.10.0</testcontainers-cypress.version>
     <greenmail.version>2.1.8</greenmail.version>
     <ossrh.url>https://ossrh-staging-api.central.sonatype.com</ossrh.url>
