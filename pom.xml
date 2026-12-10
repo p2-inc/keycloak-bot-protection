@@ -59,7 +59,7 @@
     <jacoco.version>0.8.14</jacoco.version>
     <httpclient.version>4.5.14</httpclient.version>
     <wiremock.version>3.13.1</wiremock.version>
-    <testcontainers-cypress.version>1.10.0</testcontainers-cypress.version>
+    <testcontainers-cypress.version>2.0.0</testcontainers-cypress.version>
     <greenmail.version>2.1.8</greenmail.version>
     <ossrh.url>https://ossrh-staging-api.central.sonatype.com</ossrh.url>
     <include.cypress>false</include.cypress>
