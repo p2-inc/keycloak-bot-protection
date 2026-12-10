@@ -4,7 +4,7 @@
   <groupId>io.phasetwo.keycloak</groupId>
   <artifactId>keycloak-bot-protection</artifactId>
   <packaging>jar</packaging>
-  <version>0.2-SNAPSHOT</version>
+  <version>0.3-SNAPSHOT</version>
 
   <name>Phase Two Keycloak Bot Protection</name>
   <description>Bot and credential-stuffing protection for Keycloak login paths.</description>
