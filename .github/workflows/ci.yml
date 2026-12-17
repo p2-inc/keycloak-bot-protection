@@ -25,7 +25,13 @@ jobs:
       fail-fast: false
       matrix:
         # Oldest supported, a middle 26.x, and the latest. Compilation always targets the oldest.
-        keycloak: ['26.0.8', '26.4.7', '26.8.3']
+        # Coverage is reported from the latest. Branch protection requires the `CI result` job
+        # below, not these, so changing a version here needs no settings change.
+        include:
+          - keycloak: '26.0.8'
+          - keycloak: '26.4.7'
+          - keycloak: '26.8.3'
+            coverage: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,7 +56,7 @@ jobs:
       - name: Build with Maven and run integration tests
         run: mvn --batch-mode --update-snapshots verify -Pcypress-tests,integration-tests -Dkeycloak-test.version=${{ matrix.keycloak }}
       - name: Upload JaCoCo Coverage Report as an artifact
-        if: matrix.keycloak == '26.8.3'
+        if: matrix.coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: jacoco-report
@@ -65,7 +71,21 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Add JaCoCo Coverage to Action Summary
-        if: steps.check-jacoco.outputs.exists == 'true' && matrix.keycloak == '26.8.3'
+        if: steps.check-jacoco.outputs.exists == 'true' && matrix.coverage
         uses: jjmrocha/jacoco-summary@9600742d7f606652a73d4f876a28a482754b4d28 # v1.1.1
         with:
           jacoco-csv-file: target/site/jacoco/jacoco.csv
+
+  # The one check branch protection requires for the build: passes only when every matrix job
+  # passed, so the required checks don't name Keycloak versions.
+  ci-result:
+    name: CI result
+    if: always()
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All matrix jobs passed
+        env:
+          RESULT: ${{ needs.build.result }}
+        run: test "$RESULT" = success
