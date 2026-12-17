@@ -25,6 +25,7 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 class UsernamePasswordFormTest extends FlowTestSupport {
 
   static final String FLOW = "bp-browser";
+  static final String WIDGET_SCRIPT = "/js/bot-protection/captcha.js?vendor=turnstile";
 
   @BeforeEach
   void bindFlow() {
@@ -64,6 +65,7 @@ class UsernamePasswordFormTest extends FlowTestSupport {
     HttpResponse<String> response = login(PASSWORD, null);
     assertEquals(200, response.statusCode());
     assertThat(response.body(), containsString(CAPTCHA_ERROR));
+    assertThat(response.body(), containsString(WIDGET_SCRIPT));
     assertTrue(!BrowserLogin.redirectedToClient(response));
     vendor.verify(0, postRequestedFor(urlEqualTo(SITEVERIFY)));
 
@@ -119,6 +121,39 @@ class UsernamePasswordFormTest extends FlowTestSupport {
     assertThat(response.body(), not(containsString(CAPTCHA_ERROR)));
     assertThat(events("LOGIN_ERROR").get(0).get("error"), is("invalid_user_credentials"));
     assertEquals(1, bruteForceFailures());
+    assertThat(response.body(), containsString(WIDGET_SCRIPT));
+  }
+
+  @Test
+  void retryAfterWrongPasswordLogsInFromTheReRenderedForm() throws Exception {
+    vendorAccepts();
+    BrowserLogin browser = browser();
+    HttpResponse<String> retry =
+        browser.submit(
+            browser.start(),
+            Map.of("username", "alice", "password", "wrong-password", TOKEN_FIELD, "tok"));
+    assertEquals(200, retry.statusCode());
+    assertThat(retry.body(), containsString(WIDGET_SCRIPT));
+    String csp = retry.headers().firstValue("Content-Security-Policy").orElse("");
+    assertThat(csp, containsString("https://challenges.cloudflare.com"));
+
+    HttpResponse<String> done =
+        browser.submit(
+            retry, Map.of("username", "alice", "password", PASSWORD, TOKEN_FIELD, "tok"));
+    assertTrue(BrowserLogin.redirectedToClient(done), "expected redirect, got " + done);
+  }
+
+  @Test
+  void unknownUserReRenderKeepsTheWidget() throws Exception {
+    vendorAccepts();
+    BrowserLogin browser = browser();
+    HttpResponse<String> response =
+        browser.submit(
+            browser.start(),
+            Map.of("username", "nobody", "password", PASSWORD, TOKEN_FIELD, "tok"));
+    assertEquals(200, response.statusCode());
+    assertThat(events("LOGIN_ERROR").get(0).get("error"), is("user_not_found"));
+    assertThat(response.body(), containsString(WIDGET_SCRIPT));
   }
 
   @Test
