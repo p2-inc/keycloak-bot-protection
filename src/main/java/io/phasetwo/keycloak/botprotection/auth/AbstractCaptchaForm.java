@@ -16,7 +16,8 @@ import org.keycloak.models.UserModel;
  * <p>Rendering and validation are delegated to the running server's form, built by its own factory,
  * so passkey conditional UI and other per-version behavior stay intact across 26.x. A blocked
  * submission re-renders the form with an error through {@code challenge}, which never counts toward
- * brute-force lockout, and the delegate (and with it any user lookup) never runs.
+ * brute-force lockout, and the delegate (and with it any user lookup) never runs. Every submission
+ * prepares the widget first, so a form the delegate re-renders after a failed attempt carries it.
  */
 public abstract class AbstractCaptchaForm implements Authenticator {
 
@@ -43,12 +44,16 @@ public abstract class AbstractCaptchaForm implements Authenticator {
   @Override
   public void action(AuthenticationFlowContext context) {
     MultivaluedMap<String, String> formData = context.getHttpRequest().getDecodedFormParameters();
+    CaptchaGate gate = new CaptchaGate(context, defaultAction);
+    // The delegate re-renders its own form on a failed attempt (wrong password, unknown user,
+    // failed passkey), and every rendered form needs the widget, or the next submission is
+    // tokenless. A successful attempt redirects, and the widget attributes go unused.
+    gate.prepare(context.form());
     if (formData.containsKey("cancel") || isPasskeySubmission(formData)) {
       delegate.action(context);
       return;
     }
 
-    CaptchaGate gate = new CaptchaGate(context, defaultAction);
     Verdict verdict = gate.verify(formData, context.getConnection().getRemoteAddr());
     gate.record(context, verdict);
     if (verdict.decision() != Decision.BLOCK) {
@@ -62,7 +67,6 @@ public abstract class AbstractCaptchaForm implements Authenticator {
       return;
     }
     context.form().setError(CaptchaGate.MSG_FAILED);
-    gate.prepare(context.form());
     delegate.authenticate(context);
   }
 
