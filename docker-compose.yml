@@ -1,6 +1,6 @@
 services:
   keycloak:
-    image: quay.io/phasetwo/keycloak-crdb:26.8.1
+    image: quay.io/phasetwo/keycloak-crdb:26.8.3
     command: start-dev --spi-theme-cache-themes=false --log-level=INFO,io.phasetwo:DEBUG
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin

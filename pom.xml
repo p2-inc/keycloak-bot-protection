@@ -45,21 +45,21 @@
       that is missing there. Tests run against newer servers via -Dkeycloak-version (see ci.yml).
     -->
     <keycloak.version>26.0.8</keycloak.version>
-    <keycloak-test.version>26.8.1</keycloak-test.version>
-    <keycloak-admin-client.version>26.0.9</keycloak-admin-client.version>
+    <keycloak-test.version>26.8.3</keycloak-test.version>
+    <keycloak-admin-client.version>26.0.13</keycloak-admin-client.version>
     <!-- The Micrometer that Keycloak 26.0's Quarkus ships; the server provides it at runtime. -->
     <micrometer.version>1.13.5</micrometer.version>
     <lombok.version>1.18.46</lombok.version>
     <auto-service.version>1.1.1</auto-service.version>
     <junit-jupiter.version>5.12.1</junit-jupiter.version>
     <testcontainers.version>1.21.4</testcontainers.version>
-    <testcontainers-keycloak.version>4.3.1</testcontainers-keycloak.version>
+    <testcontainers-keycloak.version>4.4.1</testcontainers-keycloak.version>
     <shrinkwrap.version>3.3.7</shrinkwrap.version>
     <rest-assured.version>5.5.7</rest-assured.version>
-    <jacoco.version>0.8.14</jacoco.version>
+    <jacoco.version>0.8.16</jacoco.version>
     <httpclient.version>4.5.14</httpclient.version>
-    <wiremock.version>3.13.1</wiremock.version>
-    <testcontainers-cypress.version>1.10.0</testcontainers-cypress.version>
+    <wiremock.version>3.13.2</wiremock.version>
+    <testcontainers-cypress.version>2.0.0</testcontainers-cypress.version>
     <greenmail.version>2.1.8</greenmail.version>
     <ossrh.url>https://ossrh-staging-api.central.sonatype.com</ossrh.url>
     <include.cypress>false</include.cypress>
