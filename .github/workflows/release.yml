@@ -199,3 +199,18 @@ jobs:
           export GIT_SSH_COMMAND="ssh -F /dev/null -i $ssh_dir/id -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ssh_dir/known_hosts"
           git push --atomic "git@github.com:${GITHUB_REPOSITORY}.git" \
             HEAD:refs/heads/main "refs/tags/v$RELEASE"
+
+  # The release commits carry [ci skip], so CI never runs on main for the new pom.xml and the next
+  # PR starts without a matching dependency cache. Run CI on main once to build it. A separate job
+  # so the token with actions: write never shares a job with the release secrets.
+  warm-ci-cache:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Run CI on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref main
