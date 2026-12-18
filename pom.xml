@@ -335,7 +335,7 @@
     <dependency>
       <groupId>ch.qos.logback</groupId>
       <artifactId>logback-classic</artifactId>
-      <version>1.5.32</version>
+      <version>1.6.8</version>
       <scope>test</scope>
     </dependency>
     <!-- Resolved so maven-dependency-plugin can stage it for the container; not on any classpath. -->
