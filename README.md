@@ -32,7 +32,8 @@ This extension is developed by [Phase Two](https://phasetwo.io). It is source-av
 |---|---|---|
 | Browser login, username and password on one page | `ext-bp-username-password-form` | Replaces Username Password Form. Checks the CAPTCHA, then the password. |
 | Browser login, username first | `ext-bp-username-form` | Replaces Username Form. Checks the CAPTCHA before the username is looked up. |
-| Any page this extension does not wrap (reset credentials, magic link, email OTP, device verification) | `ext-bp-captcha-step` | A page with only the CAPTCHA, placed in front of the step to protect. |
+| Forgot password (reset credentials) | `ext-bp-reset-credentials-form` | Replaces Choose User. Checks the CAPTCHA on the forgot-password form before the user is looked up or an email is sent. |
+| Any page this extension does not wrap (magic link, email OTP, device verification) | `ext-bp-captcha-step` | A page with only the CAPTCHA, placed in front of the step to protect. |
 | Self-registration | `ext-bp-registration` | A registration form action. |
 | Emails sent by a flow (reset password, magic link, email OTP) | `ext-bp-send-throttle` | Per-user cooldown and per-IP cap on sends. |
 | Password grant (`grant_type=password`) | `ext-direct-grant-gate`, `ext-direct-grant-role-gate` | Allowlists by client and source address, or by user role, checked before the password. |
@@ -133,7 +134,7 @@ Each step has its own settings in the flow editor (the gear icon). The CAPTCHA s
 | Setting | Key | Default | Meaning |
 |---|---|---|---|
 | Mode | `bp-mode` | `enforce` | `enforce` blocks failed checks. `monitor` lets them through as flagged and records `bp_would_block=true`. Missing or rejected vendor keys block in both modes. |
-| Action | `bp-action` | per step | The action name the token must carry (Turnstile, reCAPTCHA, ALTCHA). Defaults: `login`, `username`, `verify`, `register`. |
+| Action | `bp-action` | per step | The action name the token must carry (Turnstile, reCAPTCHA, ALTCHA). Defaults: `login`, `username`, `reset`, `verify`, `register`. |
 | Flag below score | `bp-flag-threshold` | 0.5 | Scores below this flag the attempt. |
 | Block below score | `bp-block-threshold` | 0.0 | Scores below this block it. 0.0 never blocks on score. |
 | Max token age (seconds) | `bp-max-token-age-seconds` | 300 | Tokens solved longer ago are rejected. |
@@ -149,11 +150,25 @@ When the user is already known (re-authentication), a missing vendor configurati
 
 Replaces **Username Form** in a username-first browser flow. The CAPTCHA is checked before the username is looked up, which also slows down username enumeration.
 
+### Choose User with CAPTCHA (`ext-bp-reset-credentials-form`)
+
+Replaces **Choose User** in the reset credentials flow, so the forgot-password form itself carries the CAPTCHA and cannot be scripted to send reset emails or probe for accounts. It wraps the Keycloak form of the running server, so the page looks and behaves as Keycloak's does. A failed check re-renders the form with an error; no user is looked up and no email is sent. This is the recommended way to protect reset credentials, with **Email Send Throttle** still right before **Send Reset Email**:
+
+```
+Reset credentials (copy)
+├── Choose User with CAPTCHA     REQUIRED
+├── Email Send Throttle          REQUIRED
+├── Send Reset Email             REQUIRED
+└── Reset Password               REQUIRED
+```
+
+When Keycloak already knows the user, Choose User skips its page as usual (a signed-in user, or the return trip through the emailed link), and no CAPTCHA is asked. When the page does render for a known user, for example **Forgot password** on the password step of a username-first flow, the CAPTCHA is checked as for anyone else, and a missing vendor configuration blocks the submission rather than the page.
+
 ### CAPTCHA Step (`ext-bp-captcha-step`)
 
 A page with only the CAPTCHA and a Continue button. Put it in front of any step that this extension does not wrap:
 
-- **Reset credentials:** before **Choose User**, so the forgot-password form cannot be scripted.
+- **Reset credentials, as a separate page:** before **Choose User**, if you prefer it to the inline form above.
 - **Magic link and email OTP:** before the step that sends the email.
 - **Device authorization grant:** in the browser flow (the realm's, or the device client's override). The device verification page runs that flow after the user enters the code, so the code alone gets no further than the CAPTCHA.
 - **Any third-party login form** you want to protect.
@@ -343,7 +358,7 @@ With Keycloak's metrics enabled (`--metrics-enabled=true`), these appear on the 
 
 | Metric | Labels |
 |---|---|
-| `keycloak_bot_protection_verdicts_total` | `realm`, `vendor`, `path` (`login`, `username`, `verify`, `register`), `verdict`, `reason` |
+| `keycloak_bot_protection_verdicts_total` | `realm`, `vendor`, `path` (`login`, `username`, `reset`, `verify`, `register`: the step, by its default action), `verdict`, `reason` |
 | `keycloak_bot_protection_verify_seconds` | `realm`, `vendor`, `status`; histogram buckets from 100 ms to 5 s |
 | `keycloak_bot_protection_direct_grant_denied_total` | `realm`, `gate` (`client_policy` or `role`), `reason`, `mode` |
 | `keycloak_bot_protection_send_throttled_total` | `realm`, `limit` (`user` or `ip`), `mode` |

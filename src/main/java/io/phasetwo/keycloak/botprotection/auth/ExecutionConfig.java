@@ -44,7 +44,7 @@ public final class ExecutionConfig {
 
   /**
    * Returns the actions the realm's CAPTCHA steps expect: each step's default ({@code login},
-   * {@code username}, {@code verify}, {@code register}) and every configured {@code bp-action}.
+   * {@code username}, {@code reset}, {@code verify}, {@code register}) and every configured {@code bp-action}.
    *
    * @param realm the realm
    * @return the known actions
@@ -53,6 +53,7 @@ public final class ExecutionConfig {
     Set<String> actions = new HashSet<>();
     actions.add(BotProtectionUsernamePasswordForm.DEFAULT_ACTION);
     actions.add(BotProtectionUsernameForm.DEFAULT_ACTION);
+    actions.add(BotProtectionResetCredentialsForm.DEFAULT_ACTION);
     actions.add(CaptchaStepAuthenticator.DEFAULT_ACTION);
     actions.add(CaptchaRegistrationFormAction.DEFAULT_ACTION);
     realm

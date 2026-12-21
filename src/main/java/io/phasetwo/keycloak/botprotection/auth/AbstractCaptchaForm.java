@@ -32,8 +32,9 @@ public abstract class AbstractCaptchaForm implements Authenticator {
   @Override
   public void authenticate(AuthenticationFlowContext context) {
     CaptchaGate gate = new CaptchaGate(context, defaultAction);
-    // With a known user Keycloak's form may skip itself (re-authentication); let it decide, and
-    // fail closed at submission instead of showing an error page for a form that never renders.
+    // With a known user Keycloak's form may skip itself (re-authentication, or Choose User on the
+    // return trip through an emailed link); let it decide, and fail closed at submission instead
+    // of showing an error page for a form that never renders.
     if (!gate.prepare(context.form()) && context.getUser() == null) {
       gate.notConfigured(context);
       return;
@@ -49,7 +50,7 @@ public abstract class AbstractCaptchaForm implements Authenticator {
     // failed passkey), and every rendered form needs the widget, or the next submission is
     // tokenless. A successful attempt redirects, and the widget attributes go unused.
     gate.prepare(context.form());
-    if (formData.containsKey("cancel") || isPasskeySubmission(formData)) {
+    if (bypassesCaptcha(formData)) {
       delegate.action(context);
       return;
     }
@@ -68,6 +69,17 @@ public abstract class AbstractCaptchaForm implements Authenticator {
     }
     context.form().setError(CaptchaGate.MSG_FAILED);
     delegate.authenticate(context);
+  }
+
+  /**
+   * Whether a submission goes to the delegate without a CAPTCHA check: by default a cancel or a
+   * passkey submission, which carry no credentials to stuff. Forms with neither return false.
+   *
+   * @param formData the submitted form
+   * @return true to skip the CAPTCHA for this submission
+   */
+  protected boolean bypassesCaptcha(MultivaluedMap<String, String> formData) {
+    return formData.containsKey("cancel") || isPasskeySubmission(formData);
   }
 
   /**

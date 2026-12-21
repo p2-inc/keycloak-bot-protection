@@ -157,7 +157,7 @@ class AltchaTest extends FlowTestSupport {
       assertEquals(400, r.statusCode(), "action " + bad);
       assertEquals("invalid_action", r.jsonPath().getString("error"));
     }
-    for (String known : List.of("login", "username", "verify", "register")) {
+    for (String known : List.of("login", "username", "reset", "verify", "register")) {
       assertEquals(known, salt(challenge(known)).get("action"));
     }
     // A step's configured action is known too.

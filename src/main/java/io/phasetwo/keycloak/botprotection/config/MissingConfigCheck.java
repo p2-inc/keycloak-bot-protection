@@ -1,5 +1,6 @@
 package io.phasetwo.keycloak.botprotection.config;
 
+import io.phasetwo.keycloak.botprotection.auth.BotProtectionResetCredentialsFormFactory;
 import io.phasetwo.keycloak.botprotection.auth.BotProtectionUsernameFormFactory;
 import io.phasetwo.keycloak.botprotection.auth.BotProtectionUsernamePasswordFormFactory;
 import io.phasetwo.keycloak.botprotection.auth.CaptchaRegistrationFormActionFactory;
@@ -30,6 +31,7 @@ public final class MissingConfigCheck {
       Set.of(
           BotProtectionUsernamePasswordFormFactory.PROVIDER_ID,
           BotProtectionUsernameFormFactory.PROVIDER_ID,
+          BotProtectionResetCredentialsFormFactory.PROVIDER_ID,
           CaptchaStepAuthenticatorFactory.PROVIDER_ID,
           CaptchaRegistrationFormActionFactory.PROVIDER_ID);
 
