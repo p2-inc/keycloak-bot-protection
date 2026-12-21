@@ -13,6 +13,15 @@
       ]
     },
     {
+      "alias": "bp-startup-magic-link",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {"authenticator": "ext-bp-magic-link-form", "requirement": "REQUIRED", "priority": 10, "userSetupAllowed": false}
+      ]
+    },
+    {
       "alias": "bp-startup-disabled",
       "providerId": "basic-flow",
       "topLevel": true,

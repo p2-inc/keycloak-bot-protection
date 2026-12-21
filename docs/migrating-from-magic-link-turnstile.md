@@ -2,7 +2,7 @@
 
 [keycloak-magic-link](https://github.com/p2-inc/keycloak-magic-link) includes Cloudflare Turnstile steps of its own. This guide maps them to keycloak-bot-protection and walks through moving a realm over without downtime.
 
-The two extensions can be installed side by side: their provider ids do not overlap, and neither depends on the other. Move one flow at a time, and keep the old flow until the new one has run in production for a while; rolling back is binding the old flow again.
+The two extensions can be installed side by side: their provider ids do not overlap, and neither depends on the other. (**Magic Link with CAPTCHA** wraps magic-link's form when both are installed, looking it up at runtime; without magic-link it fails closed.) Move one flow at a time, and keep the old flow until the new one has run in production for a while; rolling back is binding the old flow again.
 
 ## What changes
 
@@ -20,12 +20,12 @@ The two extensions can be installed side by side: their provider ids do not over
 
 | magic-link step (provider id) | keycloak-bot-protection step (provider id) |
 |---|---|
-| Cloudflare Turnstile validation (`ext-auth-cloudflare-turnstile`) | CAPTCHA Step (`ext-bp-captcha-step`) |
+| Cloudflare Turnstile validation (`ext-auth-cloudflare-turnstile`) | CAPTCHA Step (`ext-bp-captcha-step`); in front of Magic Link, Magic Link with CAPTCHA (`ext-bp-magic-link-form`) in place of both; in front of Choose User, Choose User with CAPTCHA (`ext-bp-reset-credentials-form`) in place of both |
 | Cloudflare Turnstile Username Password Form (`ext-auth-turnstile-username-password`) | Username Password Form with CAPTCHA (`ext-bp-username-password-form`) |
 | Cloudflare Turnstile validation, registration form action (`ext-turnstile-form-action`) | CAPTCHA (bot protection) (`ext-bp-registration`) |
 | Condition - Turnstile Failed (`conditional-turnstile-failed`) | Condition - bot risk (`ext-condition-bot-risk`) |
 
-There is also a username-first form, **Username Form with CAPTCHA** (`ext-bp-username-form`), a forgot-password form, **Choose User with CAPTCHA** (`ext-bp-reset-credentials-form`), which can replace a Turnstile step in front of Choose User, and steps for paths the magic-link steps do not cover: the [email send throttle](../README.md#email-send-throttle) and the [password grant gates](../README.md#the-password-grant).
+There is also a username-first form, **Username Form with CAPTCHA** (`ext-bp-username-form`), and steps for paths the magic-link steps do not cover: the [email send throttle](../README.md#email-send-throttle) and the [password grant gates](../README.md#the-password-grant).
 
 ## Settings mapping
 
@@ -33,7 +33,7 @@ There is also a username-first form, **Username Form with CAPTCHA** (`ext-bp-use
 |---|---|
 | Turnstile Site Key (`cloudflare_site_key`) | Realm config `site-key` |
 | Turnstile Secret (`cloudflare_secret`) | Realm config `secret`, ideally as a vault reference such as `${vault.turnstile-secret}` |
-| Action (`cloudflare_action`) | **Action** (`bp-action`) on each step. Each step has its own default (`login`, `username`, `reset`, `verify`, `register`) and passes it to the widget, so nothing changes in Cloudflare. To keep reporting under your old action names, set them here. |
+| Action (`cloudflare_action`) | **Action** (`bp-action`) on each step. Each step has its own default (`login`, `username`, `reset`, `magic-link`, `verify`, `register`) and passes it to the widget, so nothing changes in Cloudflare. To keep reporting under your old action names, set them here. |
 | Siteverify URL (`cloudflare_siteverify_url`) | Server option `KC_SPI_CAPTCHA_VERIFIER_TURNSTILE_SITEVERIFY_URL`, for testing only |
 | Verify email on CAPTCHA failure (`verify_email_on_captcha_fail`) | No direct setting; see [Soft failures and step-up](#soft-failures-and-step-up) |
 | Negate, on the condition | **Negate** (`bp-negate`) |

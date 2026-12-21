@@ -59,7 +59,7 @@ public final class BotProtectionMetrics {
    * @param vendor the vendor id, or null when none is configured
    * @param path the protected step, which is the step's default action (never the configured
    *     one, so the set stays fixed): {@code login}, {@code username}, {@code reset}, {@code
-   *     verify} or {@code register}
+   *     magic-link}, {@code verify} or {@code register}
    * @param verdict the verdict
    */
   public void verdict(String realm, String vendor, String path, Verdict verdict) {

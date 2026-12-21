@@ -68,7 +68,26 @@ public abstract class AbstractCaptchaForm implements Authenticator {
       return;
     }
     context.form().setError(CaptchaGate.MSG_FAILED);
+    rerender(context);
+  }
+
+  /**
+   * Re-renders the form after a blocked submission, with the error already set on the form. By
+   * default the delegate renders its own page.
+   *
+   * @param context the flow context
+   */
+  protected void rerender(AuthenticationFlowContext context) {
     delegate.authenticate(context);
+  }
+
+  /**
+   * Returns the wrapped Keycloak form.
+   *
+   * @return the delegate
+   */
+  protected Authenticator delegate() {
+    return delegate;
   }
 
   /**
