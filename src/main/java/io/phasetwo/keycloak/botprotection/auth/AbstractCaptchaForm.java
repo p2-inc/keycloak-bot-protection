@@ -58,6 +58,7 @@ public abstract class AbstractCaptchaForm implements Authenticator {
     Verdict verdict = gate.verify(formData, context.getConnection().getRemoteAddr());
     gate.record(context, verdict);
     if (verdict.decision() != Decision.BLOCK) {
+      MagicLinkPass.record(context.getAuthenticationSession(), formData.getFirst("username"));
       delegate.action(context);
       return;
     }

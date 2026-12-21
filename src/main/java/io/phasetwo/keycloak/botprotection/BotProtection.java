@@ -17,6 +17,13 @@ public final class BotProtection {
   /** Auth note holding the last normalized score, when the vendor gave one. */
   public static final String NOTE_SCORE = "bp.score";
 
+  /**
+   * Auth note: a one-time pass for Magic Link with CAPTCHA, holding the normalized username a
+   * CAPTCHA was solved for ({@code *} when the passing step had no username field). Consumed by
+   * the first magic-link render that reads it.
+   */
+  public static final String NOTE_MAGIC_LINK_PASS = "bp.magic-link.pass";
+
   public static final String DETAIL_VENDOR = "bp_vendor";
   public static final String DETAIL_VERDICT = "bp_verdict";
   public static final String DETAIL_REASON = "bp_reason";

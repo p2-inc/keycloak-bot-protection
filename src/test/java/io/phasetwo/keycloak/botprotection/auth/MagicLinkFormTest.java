@@ -156,6 +156,82 @@ class MagicLinkFormTest extends FlowTestSupport {
     vendor.verify(1, postRequestedFor(urlEqualTo(SITEVERIFY)));
   }
 
+  /** Opens the waiting page's own URL again, as a browser refresh does. */
+  static HttpResponse<String> refresh(BrowserLogin browser, HttpResponse<String> page)
+      throws Exception {
+    return browser.open(page.uri().resolve(BrowserLogin.formAction(page.body())));
+  }
+
+  @Test
+  void refreshAfterASendDoesNotSendAgain() throws Exception {
+    assumeTrue(MAGIC_LINK_INSTALLED, "keycloak-magic-link is not in the test server");
+    bindFlow(
+        BotProtectionUsernameFormFactory.PROVIDER_ID,
+        BotProtectionMagicLinkFormFactory.PROVIDER_ID);
+    vendorAccepts();
+    BrowserLogin browser = browser();
+    HttpResponse<String> sent =
+        browser.submit(browser.start(), Map.of("username", "alice", TOKEN_FIELD, "tok"));
+    assertThat(sent.body(), containsString(CHECK_EMAIL));
+    assertEquals(1, emails());
+
+    for (int i = 0; i < 2; i++) {
+      HttpResponse<String> again = refresh(browser, sent);
+      assertEquals(200, again.statusCode(), again.body());
+      assertThat(again.body(), not(containsString(CHECK_EMAIL)));
+      assertCarriesWidget(again);
+    }
+    assertEquals(1, emails());
+  }
+
+  @Test
+  void resendNeedsANewCaptcha() throws Exception {
+    assumeTrue(MAGIC_LINK_INSTALLED, "keycloak-magic-link is not in the test server");
+    bindFlow(BotProtectionMagicLinkFormFactory.PROVIDER_ID);
+    vendorAccepts();
+    BrowserLogin browser = browser();
+    HttpResponse<String> sent = submit(browser, browser.start(), "alice@example.test", "tok");
+    assertThat(sent.body(), containsString(CHECK_EMAIL));
+    // The waiting page carries the widget, which captcha.js puts in its Resend form.
+    assertThat(sent.body(), containsString("captcha.js?vendor=turnstile"));
+    assertEquals(1, emails());
+
+    // Resend with a token from the waiting page sends again.
+    HttpResponse<String> resent = browser.submit(sent, Map.of(TOKEN_FIELD, "tok"));
+    assertEquals(200, resent.statusCode(), resent.body());
+    assertThat(resent.body(), containsString(CHECK_EMAIL));
+    assertEquals(2, emails());
+
+    // Resend without a token: not sent; back to the username form with the widget, from where the
+    // link can be requested again.
+    HttpResponse<String> blocked = browser.submit(resent, Map.of());
+    assertThat(blocked.body(), containsString(CAPTCHA_ERROR));
+    assertCarriesWidget(blocked);
+    assertEquals(2, emails());
+    HttpResponse<String> again = submit(browser, blocked, "alice@example.test", "tok");
+    assertThat(again.body(), containsString(CHECK_EMAIL));
+    assertEquals(3, emails());
+  }
+
+  @Test
+  void captchaStepAllowsOneSendForTheUsernameEnteredAfterIt() throws Exception {
+    assumeTrue(MAGIC_LINK_INSTALLED, "keycloak-magic-link is not in the test server");
+    bindFlow(
+        CaptchaStepAuthenticatorFactory.PROVIDER_ID,
+        "auth-username-form",
+        BotProtectionMagicLinkFormFactory.PROVIDER_ID);
+    vendorAccepts();
+    BrowserLogin browser = browser();
+    HttpResponse<String> usernamePage =
+        browser.submit(browser.start(), Map.of(TOKEN_FIELD, "tok", "continue", "Continue"));
+    HttpResponse<String> sent = browser.submit(usernamePage, Map.of("username", "alice"));
+    assertThat(sent.body(), containsString(CHECK_EMAIL));
+    assertEquals(1, emails());
+    HttpResponse<String> again = refresh(browser, sent);
+    assertCarriesWidget(again);
+    assertEquals(1, emails());
+  }
+
   @Test
   void missingVendorConfigFailsClosed() throws Exception {
     assumeTrue(MAGIC_LINK_INSTALLED, "keycloak-magic-link is not in the test server");

@@ -1,7 +1,5 @@
 package io.phasetwo.keycloak.botprotection.auth;
 
-import static io.phasetwo.keycloak.botprotection.BotProtection.NOTE_VERDICT;
-
 import jakarta.ws.rs.core.MultivaluedMap;
 import org.keycloak.authentication.AuthenticationFlowContext;
 import org.keycloak.authentication.Authenticator;
@@ -13,9 +11,11 @@ import org.keycloak.models.UserModel;
  * verified before the user is looked up (or created) and the link is emailed.
  *
  * <p>The magic-link form skips its page and sends the email at once when an earlier step already
- * supplied the username. That is allowed only when an earlier step in this authentication session
- * passed a CAPTCHA check (for example Username Form with CAPTCHA); otherwise this step shows the
- * username form itself, so the email is never sent without a CAPTCHA.
+ * supplied the username. That is allowed once per CAPTCHA solve, for the username it was solved
+ * for ({@link MagicLinkPass}): an earlier CAPTCHA step (for example Username Form with CAPTCHA)
+ * leaves a one-time pass, and this step consumes it on render. Without a matching pass, as on a
+ * refresh or after a later step changed the username, this step shows the username form with the
+ * widget itself, so no email is sent without a fresh CAPTCHA.
  */
 public class BotProtectionMagicLinkForm extends AbstractCaptchaForm {
 
@@ -34,12 +34,31 @@ public class BotProtectionMagicLinkForm extends AbstractCaptchaForm {
       gate.notConfigured(context);
       return;
     }
+    String pass = MagicLinkPass.consume(context.getAuthenticationSession());
     if (wouldSkipForm(context)
-        && context.getAuthenticationSession().getAuthNote(NOTE_VERDICT) == null) {
+        && !MagicLinkPass.covers(
+            pass,
+            context.getUser(),
+            context
+                .getAuthenticationSession()
+                .getAuthNote(AbstractUsernameFormAuthenticator.ATTEMPTED_USERNAME))) {
       context.challenge(context.form().createLoginUsername());
       return;
     }
     delegate().authenticate(context);
+  }
+
+  /**
+   * A passing submission lets the delegate send once; the pass the base class records is dropped
+   * afterwards, so a refresh or a Resend needs a new CAPTCHA.
+   */
+  @Override
+  public void action(AuthenticationFlowContext context) {
+    try {
+      super.action(context);
+    } finally {
+      MagicLinkPass.clear(context.getAuthenticationSession());
+    }
   }
 
   /** The delegate would send the email on render here, so render the form directly. */
