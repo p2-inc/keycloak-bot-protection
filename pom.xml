@@ -61,6 +61,11 @@
     <wiremock.version>3.13.2</wiremock.version>
     <testcontainers-cypress.version>2.0.0</testcontainers-cypress.version>
     <greenmail.version>2.1.8</greenmail.version>
+    <!--
+      keycloak-magic-link, copied into the test server's providers only, for the Magic Link with
+      CAPTCHA tests. Not a dependency of this extension: the wrapper looks it up at runtime.
+    -->
+    <magic-link-test.version>0.105</magic-link-test.version>
     <ossrh.url>https://ossrh-staging-api.central.sonatype.com</ossrh.url>
     <include.cypress>false</include.cypress>
     <include.integration>false</include.integration>
@@ -171,6 +176,24 @@
                   <includeArtifactIds>org.jacoco.agent</includeArtifactIds>
                   <includeClassifiers>runtime</includeClassifiers>
                   <outputDirectory>${project.build.directory}/jacoco-agent</outputDirectory>
+                  <stripVersion>true</stripVersion>
+                </configuration>
+              </execution>
+              <execution>
+                <id>copy-magic-link</id>
+                <goals>
+                  <goal>copy</goal>
+                </goals>
+                <phase>compile</phase>
+                <configuration>
+                  <artifactItems>
+                    <artifactItem>
+                      <groupId>io.phasetwo.keycloak</groupId>
+                      <artifactId>keycloak-magic-link</artifactId>
+                      <version>${magic-link-test.version}</version>
+                    </artifactItem>
+                  </artifactItems>
+                  <outputDirectory>${project.build.directory}/test-providers</outputDirectory>
                   <stripVersion>true</stripVersion>
                 </configuration>
               </execution>

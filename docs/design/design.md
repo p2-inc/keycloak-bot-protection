@@ -168,9 +168,24 @@ This replaces the stock "Username Password Form" in the browser flow.
 
 The username-first variant. The CAPTCHA sits on the username step, which also limits enumeration. Same verify-first rule. Both forms share `AbstractCaptchaForm`; the passkey bypass requires both username and password to be absent, so a fake WebAuthn field cannot be used to probe usernames on servers whose form has no passkey support.
 
+### `ext-bp-reset-credentials-form`
+
+Wraps Keycloak's `reset-credentials-choose-user` (the forgot-password form) the same way, through `AbstractCaptchaForm`, with action `reset`. The CAPTCHA is verified before the user lookup, so a scripted request neither sends a reset email nor learns anything from the lookup. The page has no passkey sign-in or cancel button, so it overrides `bypassesCaptcha` to check every submission. Choose User skips its page when the user is already known (SSO cookie, the return trip through the emailed link, which sets the authenticated user before the flow runs); the delegate decides that as usual. A known user whose page does render (forgot password after the username step, or first-broker-login re-authentication) gets the CAPTCHA, and a missing vendor config fails closed at submission. `ext-bp-send-throttle` still belongs before Send Reset Email.
+
+### `ext-bp-magic-link-form`
+
+Wraps keycloak-magic-link's `ext-magic-form` through `AbstractCaptchaForm`, with action `magic-link`. There is no compile-time or Maven dependency in either direction: the factory looks the upstream factory up by provider id at runtime, as the other wrappers do for Keycloak's forms, and appends the upstream's config properties (cached in `postInit`) to the CAPTCHA ones, since both read the same execution config. Requirement choices match the upstream (required, alternative, disabled).
+
+- **Not installed.** The factory is always registered. Without `ext-magic-form`, `create` returns `UnavailableStep`, which fails closed on both render and submission (503, event error `upstream_not_installed`, a warning per request), and `MissingConfigCheck` logs a startup warning for each realm whose flows use the step. Always registering keeps imported or exported flows valid and makes the failure visible instead of an "unknown authenticator" error.
+- **Send on render.** The magic-link form sends the email from `authenticate` when the flow already knows the user or an attempted username. A passing (or flagged) check in an `AbstractCaptchaForm` or the CAPTCHA step records a one-time pass, auth note `bp.magic-link.pass`, holding the normalized submitted username (`*` from the CAPTCHA step, which has no username field). The wrapper's `authenticate` always consumes the note, and lets the delegate send on render only when the pass names the recipient: the flow's user (username or email) when there is one, otherwise the attempted username. Without a matching pass it renders `createLoginUsername()` itself, and it re-renders that way after a block. Its own `action` drops the pass after the delegate runs. So one solve allows one send, for one subject: a refresh of the waiting page, or a later non-CAPTCHA step that changes the username, needs a new CAPTCHA. `bp.verdict` keeps its meaning for `ext-condition-bot-risk`. A missing vendor config fails closed on render, not at submission, for the same reason.
+- **Resend.** The waiting page (`view-email.ftl`) is rendered with the widget prepared, and `captcha.js` puts it in the page's only login-actions form, the Resend form. A Resend posts to this step's `action`, so it is a normal CAPTCHA-checked submission: with a token it sends again (to the attempted username), without one it is blocked and the username form is shown with the error.
+- **No bypass.** A submission without a username falls back to the earlier step's username, so `bypassesCaptcha` is false.
+
+Other magic-link variants (for example `ext-magic-active-org`) are not wrapped; `ext-bp-captcha-step` in front of them still works.
+
 ### `ext-bp-captcha-step`
 
-A standalone interstitial that renders `bp-captcha.ftl` (widget only) and verifies on submit. Use it before "reset-credentials-choose-user", before magic-link or email-OTP send steps, on the device-grant verification page flow, and anywhere a form this extension does not wrap needs protection. `requiresUser=false`.
+A standalone interstitial that renders `bp-captcha.ftl` (widget only) and verifies on submit. Use it before email-OTP or other magic-link send steps, on the device-grant verification page flow, and anywhere a form this extension does not wrap needs protection. `requiresUser=false`.
 
 ### `ext-bp-registration`
 
@@ -253,7 +268,7 @@ Admin REST at `/admin/realms/{realm}/bot-protection/config`. `AdminPermissionEva
 | Key | Default |
 |---|---|
 | `bp-mode` | `enforce` |
-| `bp-action` | provider-specific, e.g. `login`, `username`, `register`, `verify` |
+| `bp-action` | provider-specific, e.g. `login`, `username`, `reset`, `magic-link`, `register`, `verify` |
 | `bp-flag-threshold` | 0.5 |
 | `bp-block-threshold` | 0.0 |
 | `bp-max-token-age-seconds` | 300 |
@@ -275,8 +290,8 @@ The template attribute contract, set on every page the extension protects:
 
 Supporting pieces:
 
-- **No template overrides for Keycloak's own pages.** `LoginFormsProvider.addScript` (public SPI since before 26.0; rendered by the base and keycloak.v2 layouts) adds a loader script from `theme-resources` that inserts the widget into the page's form, so the stock `login.ftl`, `login-username.ftl` and `register.ftl` are used unchanged. Rendering replacement templates through `createForm` would lose the page-specific beans Keycloak sets for its own pages, and would drift from upstream markup across 26.x. Only the standalone CAPTCHA step has its own page, `bp-captcha.ftl`.
-- **Keycloakify themes.** Templates that insert `kcContext.scripts` get the widget on the login, username and registration forms with no changes; they need a page for the `bp-captcha.ftl` id to support the CAPTCHA step.
+- **No template overrides for Keycloak's own pages.** `LoginFormsProvider.addScript` (public SPI since before 26.0; rendered by the base and keycloak.v2 layouts) adds a loader script from `theme-resources` that inserts the widget into the page's form, so the stock `login.ftl`, `login-username.ftl`, `login-reset-password.ftl` and `register.ftl` are used unchanged. Rendering replacement templates through `createForm` would lose the page-specific beans Keycloak sets for its own pages, and would drift from upstream markup across 26.x. Only the standalone CAPTCHA step has its own page, `bp-captcha.ftl`.
+- **Keycloakify themes.** Templates that insert `kcContext.scripts` get the widget on the login, username, forgot-password and registration forms with no changes; they need a page for the `bp-captcha.ftl` id to support the CAPTCHA step.
 - **CSP.** Keycloak's default realm headers include `frame-src 'self'`, which blocks vendor iframes. Protected pages add the vendor's origins to `frame-src` through `SecurityHeadersOptions.allowFrameSrc`, for that response only, so admins need not loosen CSP realm-wide. The default realm CSP has no `script-src`; a realm that adds one must allow the vendor origins itself (README).
 - **ALTCHA.** The solver is served from the extension's theme resources, so no third-party origin is needed.
 
@@ -303,6 +318,7 @@ Error strings:
 - `captcha_not_configured`
 - `direct_grant_denied`
 - `send_throttled`
+- `upstream_not_installed` (a wrapped provider from another extension is missing)
 
 Successful logins carry the verdict too, because successful stuffed logins are visible only in the event store.
 
@@ -310,7 +326,7 @@ The meters go to Micrometer's global registry, which Keycloak's Quarkus runtime 
 
 | Prometheus name | Labels |
 |---|---|
-| `keycloak_bot_protection_verdicts_total` | `realm`, `vendor` (`none` when unconfigured), `path` (`login`, `username`, `verify` for the CAPTCHA step, `register`), `verdict`, `reason` |
+| `keycloak_bot_protection_verdicts_total` | `realm`, `vendor` (`none` when unconfigured), `path` (the step's default action, never the configured one, so the set is fixed: `login`, `username`, `reset`, `magic-link`, `verify` for the CAPTCHA step, `register`), `verdict`, `reason` |
 | `keycloak_bot_protection_verify_seconds` (histogram, buckets 0.1 s to 5 s) | `realm`, `vendor`, `status`; only verifications that reached the vendor (or ALTCHA's local check) |
 | `keycloak_bot_protection_direct_grant_denied_total` | `realm`, `gate` (`client_policy` or `role`), `reason`, `mode` |
 | `keycloak_bot_protection_send_throttled_total` | `realm`, `limit` (`user` or `ip`), `mode` |
@@ -326,8 +342,9 @@ No tokens or secrets are ever logged; IPs are logged at debug only.
 | Browser username+password | `ext-bp-username-password-form` in realm default browser flow |
 | Username-first | `ext-bp-username-form` |
 | Registration | `ext-bp-registration` |
-| Reset credentials | `ext-bp-captcha-step` before choose-user; `ext-bp-send-throttle` before send |
-| Magic link / email OTP send | `ext-bp-captcha-step` + `ext-bp-send-throttle` before the send step |
+| Reset credentials | `ext-bp-reset-credentials-form` in place of Choose User (or `ext-bp-captcha-step` before it); `ext-bp-send-throttle` before send |
+| Magic link | `ext-bp-magic-link-form` in place of keycloak-magic-link's Magic Link form (or `ext-bp-captcha-step` before it) |
+| Email OTP and other magic-link send steps | `ext-bp-captcha-step` + `ext-bp-send-throttle` before the send step |
 | Account / admin console | covered when the realm default browser flow is protected; docs on disabling unused built-in clients |
 | Device grant | `ext-bp-captcha-step` in the flow behind the verification page, which runs the browser flow on every supported version |
 | Direct grant | `ext-direct-grant-gate` executor + `ext-direct-grant-role-gate` |

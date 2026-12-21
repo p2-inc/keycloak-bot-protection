@@ -30,6 +30,18 @@ class MissingConfigCheckTest extends AbstractTestBase {
   }
 
   @Test
+  void warnsAboutMagicLinkStepsWithoutMagicLinkInstalled() {
+    String warning =
+        "Realm bp-startup-configured uses ext-bp-magic-link-form in flows [bp-startup-magic-link],"
+            + " but the keycloak-magic-link extension (ext-magic-form) is not installed";
+    if (MAGIC_LINK_INSTALLED) {
+      assertThat(container.getLogs(), not(containsString(warning)));
+    } else {
+      assertThat(container.getLogs(), containsString(warning));
+    }
+  }
+
+  @Test
   void removesTheLegacyAltchaKeyAttribute() {
     assertThat(
         container.getLogs(),

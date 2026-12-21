@@ -10,6 +10,7 @@ import io.restassured.RestAssured;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -54,6 +55,32 @@ public abstract class AbstractTestBase {
   /** SMTP server for flows that send email; reachable from the container like {@link #vendor}. */
   public static final GreenMail mail = startMail();
 
+  private static final Path MAGIC_LINK_JAR =
+      Path.of("target/test-providers/keycloak-magic-link.jar");
+
+  /**
+   * Whether keycloak-magic-link is in the server's providers, for the Magic Link with CAPTCHA tests.
+   * The integration-tests profile stages the jar; {@code -Dinclude.magic-link=false}, or a server
+   * older than 26.4 (the release does not start on 26.0), leaves it out, and the not-installed path
+   * is tested instead.
+   */
+  public static final boolean MAGIC_LINK_INSTALLED =
+      Files.exists(MAGIC_LINK_JAR)
+          && !"false".equals(System.getProperty("include.magic-link"))
+          && magicLinkSupports(System.getProperty("keycloak-version", "26.8.3"));
+
+  /** The keycloak-magic-link release the tests use does not start on Keycloak 26.0. */
+  private static boolean magicLinkSupports(String keycloakVersion) {
+    String[] parts = keycloakVersion.split("\\.");
+    try {
+      int major = Integer.parseInt(parts[0]);
+      int minor = parts.length > 1 ? Integer.parseInt(parts[1]) : 0;
+      return major > 26 || (major == 26 && minor >= 4);
+    } catch (NumberFormatException e) {
+      return true;
+    }
+  }
+
   public static final KeycloakContainer container = buildContainer();
 
   private static GreenMail startMail() {
@@ -95,6 +122,9 @@ public abstract class AbstractTestBase {
                 "/realms/bp-startup-unconfigured.json", "/realms/bp-startup-configured.json")
             .withEnabledMetrics()
             .withProviderClassesFrom("target/classes");
+    if (MAGIC_LINK_INSTALLED) {
+      keycloakContainer = keycloakContainer.withProviderLibsFrom(List.of(MAGIC_LINK_JAR.toFile()));
+    }
     // The extension runs inside the server, so coverage is collected there. Skipped when the agent
     // has not been staged (plain `mvn test` or an IDE run).
     if (isJacocoPresent()) {

@@ -4,6 +4,8 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.hasKey;
 
+import io.phasetwo.keycloak.botprotection.auth.BotProtectionMagicLinkFormFactory;
+import io.phasetwo.keycloak.botprotection.auth.BotProtectionResetCredentialsFormFactory;
 import io.phasetwo.keycloak.botprotection.auth.BotProtectionUsernameFormFactory;
 import io.phasetwo.keycloak.botprotection.auth.BotProtectionUsernamePasswordFormFactory;
 import io.phasetwo.keycloak.botprotection.auth.BotRiskConditionFactory;
@@ -48,6 +50,8 @@ class ExtensionLoadedTest extends AbstractTestBase {
         hasItems(
             BotProtectionUsernamePasswordFormFactory.PROVIDER_ID,
             BotProtectionUsernameFormFactory.PROVIDER_ID,
+            BotProtectionResetCredentialsFormFactory.PROVIDER_ID,
+            BotProtectionMagicLinkFormFactory.PROVIDER_ID,
             CaptchaStepAuthenticatorFactory.PROVIDER_ID,
             SendThrottleAuthenticatorFactory.PROVIDER_ID,
             BotRiskConditionFactory.PROVIDER_ID,

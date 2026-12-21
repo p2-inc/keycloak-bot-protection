@@ -1,5 +1,7 @@
 package io.phasetwo.keycloak.botprotection.config;
 
+import io.phasetwo.keycloak.botprotection.auth.BotProtectionMagicLinkFormFactory;
+import io.phasetwo.keycloak.botprotection.auth.BotProtectionResetCredentialsFormFactory;
 import io.phasetwo.keycloak.botprotection.auth.BotProtectionUsernameFormFactory;
 import io.phasetwo.keycloak.botprotection.auth.BotProtectionUsernamePasswordFormFactory;
 import io.phasetwo.keycloak.botprotection.auth.CaptchaRegistrationFormActionFactory;
@@ -30,6 +32,8 @@ public final class MissingConfigCheck {
       Set.of(
           BotProtectionUsernamePasswordFormFactory.PROVIDER_ID,
           BotProtectionUsernameFormFactory.PROVIDER_ID,
+          BotProtectionResetCredentialsFormFactory.PROVIDER_ID,
+          BotProtectionMagicLinkFormFactory.PROVIDER_ID,
           CaptchaStepAuthenticatorFactory.PROVIDER_ID,
           CaptchaRegistrationFormActionFactory.PROVIDER_ID);
 
@@ -76,10 +80,34 @@ public final class MissingConfigCheck {
                     realm.getName(), flows);
               }
             });
+    if (!BotProtectionMagicLinkFormFactory.upstreamInstalled(session.getKeycloakSessionFactory())) {
+      session
+          .realms()
+          .getRealmsStream()
+          .forEach(
+              realm -> {
+                List<String> flows =
+                    flowsWith(realm, Set.of(BotProtectionMagicLinkFormFactory.PROVIDER_ID));
+                if (!flows.isEmpty()) {
+                  log.warnf(
+                      "Realm %s uses %s in flows %s, but the keycloak-magic-link extension (%s) is"
+                          + " not installed; that step fails closed until it is",
+                      realm.getName(),
+                      BotProtectionMagicLinkFormFactory.PROVIDER_ID,
+                      flows,
+                      BotProtectionMagicLinkFormFactory.UPSTREAM_ID);
+                }
+              });
+    }
   }
 
   /** Aliases of the flows (including sub-flows) with an enabled CAPTCHA step, sorted. */
   static List<String> flowsWithCaptchaSteps(RealmModel realm) {
+    return flowsWith(realm, CAPTCHA_STEPS);
+  }
+
+  /** Aliases of the flows (including sub-flows) with an enabled step of the given ids, sorted. */
+  static List<String> flowsWith(RealmModel realm, Set<String> providerIds) {
     return realm
         .getAuthenticationFlowsStream()
         .filter(
@@ -89,7 +117,7 @@ public final class MissingConfigCheck {
                     .anyMatch(
                         e ->
                             e.getAuthenticator() != null
-                                && CAPTCHA_STEPS.contains(e.getAuthenticator())
+                                && providerIds.contains(e.getAuthenticator())
                                 && !e.isDisabled()))
         .map(AuthenticationFlowModel::getAlias)
         .sorted()

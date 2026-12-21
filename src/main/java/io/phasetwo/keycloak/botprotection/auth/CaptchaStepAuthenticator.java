@@ -38,6 +38,7 @@ public class CaptchaStepAuthenticator implements Authenticator {
             context.getConnection().getRemoteAddr());
     gate.record(context, verdict);
     if (verdict.decision() != Decision.BLOCK) {
+      MagicLinkPass.record(context.getAuthenticationSession(), null);
       context.success();
       return;
     }
