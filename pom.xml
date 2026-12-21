@@ -49,7 +49,7 @@
     <keycloak-admin-client.version>26.0.13</keycloak-admin-client.version>
     <!-- The Micrometer that Keycloak 26.0's Quarkus ships; the server provides it at runtime. -->
     <micrometer.version>1.13.5</micrometer.version>
-    <lombok.version>1.18.46</lombok.version>
+    <lombok.version>1.18.48</lombok.version>
     <auto-service.version>1.1.1</auto-service.version>
     <junit-jupiter.version>5.12.1</junit-jupiter.version>
     <testcontainers.version>1.21.4</testcontainers.version>
